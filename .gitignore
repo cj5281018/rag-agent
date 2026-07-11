@@ -39,3 +39,4 @@ Thumbs.db
 
 # Config (sensitive)
 backend/config.yaml
+*.pdf
