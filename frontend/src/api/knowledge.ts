@@ -3,9 +3,12 @@ import { apiGet, apiPost, apiPut, apiDelete } from "./client";
 export interface KnowledgeBase {
   name: string;
   description?: string;
+  collection?: string;
+  owner?: string;
   chunk_count?: number;
   document_count?: number;
   created_at?: string;
+  updated_at?: string;
 }
 
 export interface KbInfo {
@@ -18,12 +21,16 @@ export function listKnowledgeBases(): Promise<KnowledgeBase[]> {
   return apiGet("/api/knowledge-bases");
 }
 
-export function createKnowledgeBase(name: string, description = ""): Promise<KnowledgeBase> {
-  return apiPost("/api/knowledge-bases", { name, description });
+export function createKnowledgeBase(name: string, description = "", owner = ""): Promise<KnowledgeBase> {
+  return apiPost("/api/knowledge-bases", { name, description, owner });
 }
 
 export function deleteKnowledgeBase(name: string): Promise<void> {
   return apiDelete(`/api/knowledge-bases/${encodeURIComponent(name)}`);
+}
+
+export function updateKnowledgeBase(name: string, data: { description?: string; owner?: string }): Promise<KnowledgeBase> {
+  return apiPut(`/api/knowledge-bases/${encodeURIComponent(name)}`, data);
 }
 
 export function getKnowledgeBaseInfo(name: string): Promise<KbInfo> {

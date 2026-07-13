@@ -260,20 +260,40 @@ class MetadataStore:
             with open(os.path.join(docs_dir, f"{safe}.json"), "w", encoding="utf-8") as f:
                 _json.dump(docs, f, ensure_ascii=False, indent=2)
 
-    def create_kb(self, kb_name: str, description: str = "") -> dict:
+    def create_kb(self, kb_name: str, description: str = "", owner: str = "") -> dict:
         """创建新的知识库"""
         if kb_name in self._data["knowledge_bases"]:
             raise ValueError(f"知识库 '{kb_name}' 已存在")
+        now = __import__("datetime").datetime.now().isoformat()
         entry = {
             "name": kb_name,
             "description": description,
+            "owner": owner,
+            "collection": f"kb_{kb_name}",
             "document_count": 0,
             "chunk_count": 0,
-            "created_at": __import__("datetime").datetime.now().isoformat(),
+            "created_at": now,
+            "updated_at": now,
         }
         self._data["knowledge_bases"][kb_name] = entry
         self._save()
         return entry
+
+    def update_kb(self, kb_name: str, **kwargs) -> dict | None:
+        """更新知识库属性（description、owner 等），支持局部更新"""
+        kb = self._data["knowledge_bases"].get(kb_name)
+        if not kb:
+            return None
+        allowed = {"description", "owner"}
+        changed = False
+        for key, value in kwargs.items():
+            if key in allowed and value is not None:
+                kb[key] = value
+                changed = True
+        if changed:
+            kb["updated_at"] = __import__("datetime").datetime.now().isoformat()
+            self._save()
+        return kb
 
     def get_kb(self, kb_name: str) -> dict | None:
         """获取知识库信息"""
@@ -312,6 +332,7 @@ class MetadataStore:
         kb = self._data["knowledge_bases"].get(kb_name)
         if kb:
             kb["document_count"] = kb.get("document_count", 0) + 1
+            kb["updated_at"] = __import__("datetime").datetime.now().isoformat()
         self._save()
         return doc_id
 
@@ -323,6 +344,7 @@ class MetadataStore:
         kb = self._data["knowledge_bases"].get(kb_name)
         if kb:
             kb["chunk_count"] = kb.get("chunk_count", 0) + count
+            kb["updated_at"] = __import__("datetime").datetime.now().isoformat()
         self._save()
 
     def get_document_by_id(self, doc_id: str) -> dict | None:
@@ -350,6 +372,7 @@ class MetadataStore:
             kb = self._data["knowledge_bases"].get(doc.get("kb_name", ""))
             if kb:
                 kb["document_count"] = max(0, kb.get("document_count", 0) - 1)
+                kb["updated_at"] = __import__("datetime").datetime.now().isoformat()
         self._save()
 
 

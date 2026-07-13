@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, CheckCircle, XCircle, Loader2, Clock } from "lucide-react";
+import { ArrowLeft, CheckCircle, XCircle, Loader2, Clock, Code } from "lucide-react";
 import { getTraceDetail, TraceDetail, TraceNode } from "../../api/traces";
 
 const typeColors: Record<string, string> = {
@@ -57,7 +57,7 @@ export default function TraceDetailPage() {
           <ArrowLeft size={20} />
         </button>
         <div className="flex-1 min-w-0">
-          <h2 className="font-semibold text-gray-800 truncate">{detail.question || detail.traceName || detail.traceId}</h2>
+          <h2 className="font-semibold text-gray-800 truncate">{detail.question || detail.traceName || "链路详情"}</h2>
           <div className="flex items-center gap-3 text-xs text-gray-500 mt-0.5">
             <Clock size={12} /> {detail.startTime ? new Date(detail.startTime).toLocaleString() : "--"}
             {detail.kbNames?.length ? <span>KB: {detail.kbNames.join(", ")}</span> : null}
@@ -66,6 +66,26 @@ export default function TraceDetailPage() {
         <div className="text-right flex-shrink-0">
           <div className="text-lg font-bold text-gray-800">{formatMs(detail.durationMs)}</div>
           <div className="text-xs text-gray-500">总耗时</div>
+        </div>
+      </div>
+
+      {/* Metadata info grid */}
+      <div className="grid grid-cols-4 gap-px bg-gray-200 text-xs">
+        <div className="bg-gray-50 px-4 py-2">
+          <span className="text-gray-400">Trace ID</span>
+          <p className="font-mono text-gray-700 mt-0.5 truncate">{detail.traceId}</p>
+        </div>
+        <div className="bg-gray-50 px-4 py-2">
+          <span className="text-gray-400">Trace Name</span>
+          <p className="text-gray-700 mt-0.5">{detail.traceName || "--"}</p>
+        </div>
+        <div className="bg-gray-50 px-4 py-2">
+          <span className="text-gray-400">会话ID / TaskID</span>
+          <p className="font-mono text-gray-700 mt-0.5 truncate">{detail.conversationId || detail.taskId || "--"}</p>
+        </div>
+        <div className="bg-gray-50 px-4 py-2">
+          <span className="text-gray-400">用户名</span>
+          <p className="text-gray-700 mt-0.5">{detail.userId || "default"}</p>
         </div>
       </div>
 

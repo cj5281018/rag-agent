@@ -41,6 +41,13 @@ class CreateKBRequest(BaseModel):
     """创建知识库请求体"""
     name: str                                                    # 知识库名称
     description: str = ""                                        # 描述
+    owner: str = ""                                              # 负责人
+
+
+class UpdateKBRequest(BaseModel):
+    """更新知识库请求体"""
+    description: str | None = None                               # 描述
+    owner: str | None = None                                     # 负责人
 
 
 @router.post("", response_model=ApiResponse)
@@ -77,6 +84,29 @@ async def delete_kb(kb_name: str) -> Any:
         return ApiResponse(success=True, message=f"已删除知识库 '{kb_name}'")
     except Exception as e:
         return ApiResponse(success=False, message=str(e))
+
+
+@router.put("/{kb_name}", response_model=ApiResponse)
+async def update_kb(kb_name: str, request: UpdateKBRequest) -> Any:
+    """更新知识库属性（description、owner）"""
+    if not _metadata:
+        return ApiResponse(success=False, message="服务未初始化")
+
+    kb = _metadata.get_kb(kb_name)
+    if not kb:
+        return ApiResponse(success=False, message=f"知识库 '{kb_name}' 未找到")
+
+    updates = {}
+    if request.description is not None:
+        updates["description"] = request.description
+    if request.owner is not None:
+        updates["owner"] = request.owner
+
+    if not updates:
+        return ApiResponse(success=True, data=kb)
+
+    updated = _metadata.update_kb(kb_name, **updates)
+    return ApiResponse(success=True, data=updated)
 
 
 @router.get("/{kb_name}/chunks", response_model=ApiResponse)

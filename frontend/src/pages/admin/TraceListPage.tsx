@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CheckCircle, XCircle, Loader2, RefreshCw } from "lucide-react";
+import { CheckCircle, XCircle, Loader2, RefreshCw, ExternalLink } from "lucide-react";
 import { getTraceRuns, TraceRun, TracePageResult } from "../../api/traces";
 
 function formatMs(ms?: number) {
@@ -11,14 +11,16 @@ function formatMs(ms?: number) {
 
 function formatTime(iso?: string) {
   if (!iso) return "--";
-  return new Date(iso).toLocaleString();
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 function StatusBadge({ status }: { status?: string }) {
   const s = (status || "").toLowerCase();
-  if (s === "success") return <span className="inline-flex items-center gap-1 text-green-600 text-xs"><CheckCircle size={12} /> 成功</span>;
-  if (s === "error" || s === "failed") return <span className="inline-flex items-center gap-1 text-red-500 text-xs"><XCircle size={12} /> 失败</span>;
-  return <span className="inline-flex items-center gap-1 text-blue-500 text-xs"><Loader2 size={12} className="animate-spin" /> 运行中</span>;
+  if (s === "success") return <span className="inline-flex items-center gap-1 text-green-600 text-xs font-medium"><CheckCircle size={12} /> 成功</span>;
+  if (s === "error" || s === "failed") return <span className="inline-flex items-center gap-1 text-red-500 text-xs font-medium"><XCircle size={12} /> 失败</span>;
+  return <span className="inline-flex items-center gap-1 text-blue-500 text-xs font-medium"><Loader2 size={12} className="animate-spin" /> 运行中</span>;
 }
 
 export default function TraceListPage() {
@@ -44,24 +46,24 @@ export default function TraceListPage() {
   useEffect(() => { fetchRuns(page); }, [page]);
 
   const runs = data?.records || [];
-  const successCount = runs.filter((r) => (r.status || "").toLowerCase() === "success").length;
-  const failCount = runs.filter((r) => (r.status || "").toLowerCase() === "error").length;
-  const runningCount = runs.filter((r) => (r.status || "").toLowerCase() === "running").length;
-  const successRate = runs.length ? `${Math.round((successCount / runs.length) * 100)}%` : "--";
-  const avgDuration = runs.filter((r) => r.durationMs).reduce((s, r) => s + (r.durationMs || 0), 0) / (runs.length || 1);
 
   return (
     <div className="flex flex-col h-full">
+      {/* Header */}
       <div className="flex items-center justify-between px-6 py-3 border-b border-gray-200 bg-white">
         <div>
           <h2 className="text-lg font-semibold text-gray-800">链路追踪</h2>
           <p className="text-xs text-gray-500">每次对话的执行耗时和阶段详情</p>
         </div>
-        <button onClick={() => fetchRuns(page)} className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg hover:bg-gray-100 text-gray-600">
+        <button
+          onClick={() => fetchRuns(page)}
+          className="flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg hover:bg-gray-100 text-gray-600"
+        >
           <RefreshCw size={14} /> 刷新
         </button>
       </div>
 
+      {/* Content */}
       <div className="flex-1 overflow-y-auto p-6">
         {error && (
           <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">
@@ -70,31 +72,8 @@ export default function TraceListPage() {
           </div>
         )}
 
-        {/* Stat cards */}
-        {runs.length > 0 && (
-          <div className="grid grid-cols-4 gap-3 mb-6">
-            <div className="bg-white border border-gray-200 rounded-lg p-3 text-center">
-              <div className="text-xl font-bold text-gray-800">{successCount} / {failCount} / {runningCount}</div>
-              <div className="text-xs text-gray-500 mt-1">成功 / 失败 / 运行中</div>
-            </div>
-            <div className="bg-white border border-gray-200 rounded-lg p-3 text-center">
-              <div className="text-xl font-bold text-cyan-600">{successRate}</div>
-              <div className="text-xs text-gray-500 mt-1">成功率</div>
-            </div>
-            <div className="bg-white border border-gray-200 rounded-lg p-3 text-center">
-              <div className="text-xl font-bold text-indigo-600">{formatMs(avgDuration)}</div>
-              <div className="text-xs text-gray-500 mt-1">平均耗时</div>
-            </div>
-            <div className="bg-white border border-gray-200 rounded-lg p-3 text-center">
-              <div className="text-xl font-bold text-gray-800">{runs.filter((r) => (r.nodeCount || 0) > 0).length}</div>
-              <div className="text-xs text-gray-500 mt-1">已记录节点</div>
-            </div>
-          </div>
-        )}
-
-        {/* Table */}
         {loading ? (
-          <div className="flex items-center justify-center h-40">
+          <div className="flex items-center justify-center h-64">
             <Loader2 size={20} className="animate-spin text-blue-500" />
           </div>
         ) : runs.length === 0 ? (
@@ -107,25 +86,49 @@ export default function TraceListPage() {
             <table className="w-full text-sm">
               <thead className="bg-gray-50 border-b">
                 <tr>
-                  <th className="text-left px-4 py-2 font-medium text-gray-500">问题</th>
-                  <th className="text-left px-4 py-2 font-medium text-gray-500 w-16">状态</th>
-                  <th className="text-right px-4 py-2 font-medium text-gray-500 w-20">耗时</th>
-                  <th className="text-right px-4 py-2 font-medium text-gray-500 w-16">节点</th>
-                  <th className="text-right px-4 py-2 font-medium text-gray-500 w-40">时间</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-500">Trace Name</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-500" style={{width: 160}}>Trace Id</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-500" style={{width: 160}}>会话ID / TaskID</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-500" style={{width: 100}}>用户名</th>
+                  <th className="text-right px-4 py-3 font-medium text-gray-500" style={{width: 80}}>耗时</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-500" style={{width: 80}}>状态</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-500" style={{width: 170}}>执行时间</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-500" style={{width: 100}}>操作</th>
                 </tr>
               </thead>
               <tbody>
-                {runs.map((r) => (
-                  <tr
-                    key={r.traceId}
-                    onClick={() => navigate(`/admin/traces/${encodeURIComponent(r.traceId)}`)}
-                    className="border-b border-gray-50 hover:bg-blue-50 cursor-pointer transition-colors"
-                  >
-                    <td className="px-4 py-2.5 max-w-xs truncate">{r.question || r.traceName || r.traceId?.slice(0, 12)}</td>
-                    <td className="px-4 py-2.5"><StatusBadge status={r.status} /></td>
-                    <td className="px-4 py-2.5 text-right font-mono text-xs text-gray-600">{formatMs(r.durationMs)}</td>
-                    <td className="px-4 py-2.5 text-right text-xs text-gray-500">{r.nodeCount || 0}</td>
-                    <td className="px-4 py-2.5 text-right text-xs text-gray-400">{formatTime(r.startTime)}</td>
+                {runs.map((r, i) => (
+                  <tr key={r.traceId} className={`border-b border-gray-50 hover:bg-gray-50/60 transition-colors ${i === runs.length - 1 ? "border-b-0" : ""}`}>
+                    <td className="px-4 py-3 font-medium text-gray-800">
+                      {r.traceName || r.traceId?.slice(0, 12)}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-gray-500">
+                      {r.traceId?.slice(0, 12)}...
+                    </td>
+                    <td className="px-4 py-3 text-gray-600 text-xs font-mono">
+                      {r.conversationId || r.taskId || "--"}
+                    </td>
+                    <td className="px-4 py-3 text-gray-700">
+                      {r.userId || "default"}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-xs text-gray-600">
+                      {formatMs(r.durationMs)}
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <StatusBadge status={r.status} />
+                    </td>
+                    <td className="px-4 py-3 text-xs text-gray-500">
+                      {formatTime(r.startTime || r.createdAt)}
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <button
+                        onClick={() => navigate(`/admin/traces/${encodeURIComponent(r.traceId)}`)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
+                      >
+                        <ExternalLink size={13} />
+                        查看链路
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -141,12 +144,12 @@ export default function TraceListPage() {
               <button
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
                 disabled={page <= 1}
-                className="px-3 py-1 border rounded disabled:opacity-30"
+                className="px-3 py-1 border rounded disabled:opacity-30 hover:bg-gray-50"
               >上一页</button>
               <button
                 onClick={() => setPage((p) => p + 1)}
                 disabled={page >= data.pages}
-                className="px-3 py-1 border rounded disabled:opacity-30"
+                className="px-3 py-1 border rounded disabled:opacity-30 hover:bg-gray-50"
               >下一页</button>
             </div>
           </div>

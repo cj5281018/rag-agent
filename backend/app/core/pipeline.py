@@ -152,10 +152,14 @@ class StreamChatPipeline:
         tracer = self._tracer
         trace_id = ""
         if tracer:
+            # 用问题前 40 字作为 trace_name（过长截断加 ...）
+            q = ctx.question.strip()
+            short_name = (q[:15] + "…") if len(q) > 40 else q
             trace_id = tracer.start_run(
                 question=ctx.question,
                 kb_names=ctx.target_kbs,
                 conversation_id=ctx.conversation_id,
+                trace_name=short_name,
             )
 
         def _t(name: str, node_type: str, cls: str = ""):

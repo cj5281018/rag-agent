@@ -105,9 +105,12 @@ class KnowledgeBase(BaseModel):
     id: str = ""
     name: str = ""                                                       # 名称
     description: str = ""                                                # 描述
+    collection: str = ""                                                 # Collection 名称
+    owner: str = ""                                                      # 负责人
     chunk_count: int = 0                                                 # 块数量
     document_count: int = 0                                              # 文档数量
     created_at: str = ""                                                 # 创建时间
+    updated_at: str = ""                                                 # 修改时间
 
 
 class ChunkVO(BaseModel):

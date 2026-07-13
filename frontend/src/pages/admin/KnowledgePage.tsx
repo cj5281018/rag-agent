@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Database } from "lucide-react";
-import { listKnowledgeBases, createKnowledgeBase, deleteKnowledgeBase, KnowledgeBase } from "../../api/knowledge";
-import KBCard from "../../components/knowledge/KBCard";
+import { Plus, Database, Pencil, Trash2 } from "lucide-react";
+import { listKnowledgeBases, createKnowledgeBase, deleteKnowledgeBase, updateKnowledgeBase, KnowledgeBase } from "../../api/knowledge";
 import CreateKBDialog from "../../components/knowledge/CreateKBDialog";
+
+function formatTime(iso?: string) {
+  if (!iso) return "--";
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 export default function KnowledgePage() {
   const navigate = useNavigate();
@@ -11,6 +17,7 @@ export default function KnowledgePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+  const [editTarget, setEditTarget] = useState<KnowledgeBase | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
   const fetchList = async () => {
@@ -42,6 +49,17 @@ export default function KnowledgePage() {
       await fetchList();
     } catch (e: any) {
       setError(e.message || "删除失败");
+    }
+  };
+
+  const handleEdit = async (data: { description?: string; owner?: string }) => {
+    if (!editTarget) return;
+    try {
+      await updateKnowledgeBase(editTarget.name, data);
+      setEditTarget(null);
+      await fetchList();
+    } catch (e: any) {
+      setError(e.message || "编辑失败");
     }
   };
 
@@ -79,15 +97,57 @@ export default function KnowledgePage() {
             <p className="text-sm mt-1">点击右上角「新建知识库」开始</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {kbList.map((kb) => (
-              <KBCard
-                key={kb.name}
-                kb={kb}
-                onDelete={(name) => setDeleteTarget(name)}
-                onClick={(name) => navigate(`/admin/knowledge/${encodeURIComponent(name)}`)}
-              />
-            ))}
+          <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 border-b">
+                <tr>
+                  <th className="text-left px-4 py-3 font-medium text-gray-500">知识库名称</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-500">Collection</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-500" style={{width: 80}}>文档数</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-500" style={{width: 120}}>负责人</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-500" style={{width: 160}}>创建时间</th>
+                  <th className="text-left px-4 py-3 font-medium text-gray-500" style={{width: 160}}>修改时间</th>
+                  <th className="text-center px-4 py-3 font-medium text-gray-500" style={{width: 140}}>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {kbList.map((kb, i) => (
+                  <tr key={kb.name} className={`border-b border-gray-50 hover:bg-blue-50/40 transition-colors ${i === kbList.length - 1 ? "border-b-0" : ""}`}>
+                    <td className="px-4 py-3">
+                      <button
+                        onClick={() => navigate(`/admin/knowledge/${encodeURIComponent(kb.name)}`)}
+                        className="text-blue-600 hover:text-blue-800 font-medium hover:underline text-left"
+                      >
+                        {kb.name}
+                      </button>
+                    </td>
+                    <td className="px-4 py-3 text-gray-600 font-mono text-xs">{kb.collection || `kb_${kb.name}`}</td>
+                    <td className="px-4 py-3 text-center text-gray-700">{kb.document_count ?? 0}</td>
+                    <td className="px-4 py-3 text-gray-700">{kb.owner || "--"}</td>
+                    <td className="px-4 py-3 text-gray-500 text-xs">{formatTime(kb.created_at)}</td>
+                    <td className="px-4 py-3 text-gray-500 text-xs">{formatTime(kb.updated_at)}</td>
+                    <td className="px-4 py-3 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button
+                          onClick={() => setEditTarget(kb)}
+                          className="p-1.5 rounded-lg hover:bg-blue-50 text-gray-400 hover:text-blue-600 transition-colors"
+                          title="编辑"
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          onClick={() => setDeleteTarget(kb.name)}
+                          className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors"
+                          title="删除"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
@@ -97,6 +157,14 @@ export default function KnowledgePage() {
         open={showCreate}
         onClose={() => setShowCreate(false)}
         onSubmit={handleCreate}
+      />
+
+      {/* Edit Dialog */}
+      <EditKBDialog
+        open={!!editTarget}
+        kb={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSubmit={handleEdit}
       />
 
       {/* Delete Confirm */}
@@ -110,11 +178,101 @@ export default function KnowledgePage() {
   );
 }
 
+/* ── Edit Dialog ───────────────────────────────────── */
+
+function EditKBDialog({
+  open, kb, onClose, onSubmit,
+}: {
+  open: boolean;
+  kb: KnowledgeBase | null;
+  onClose: () => void;
+  onSubmit: (data: { description?: string; owner?: string }) => Promise<void>;
+}) {
+  const [description, setDescription] = useState("");
+  const [owner, setOwner] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (kb) {
+      setDescription(kb.description || "");
+      setOwner(kb.owner || "");
+    }
+  }, [kb]);
+
+  if (!open || !kb) return null;
+
+  const handleSubmit = async () => {
+    setSubmitting(true);
+    setError("");
+    try {
+      await onSubmit({
+        description: description.trim() || undefined,
+        owner: owner.trim() || undefined,
+      });
+      onClose();
+    } catch (e: any) {
+      setError(e.message || "编辑失败");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30" onClick={onClose}>
+      <div className="bg-white rounded-xl p-6 w-full max-w-md shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <h3 className="text-lg font-semibold text-gray-800 mb-4">编辑知识库</h3>
+        <p className="text-sm text-gray-500 mb-4">{kb.name}</p>
+
+        {error && (
+          <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">
+            {error}
+          </div>
+        )}
+
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">负责人</label>
+            <input
+              value={owner}
+              onChange={(e) => setOwner(e.target.value)}
+              placeholder="负责人姓名"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">描述</label>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="知识库描述"
+              rows={3}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent resize-none"
+            />
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-3 mt-6">
+          <button onClick={onClose} className="px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-lg transition-colors">
+            取消
+          </button>
+          <button
+            onClick={handleSubmit}
+            disabled={submitting}
+            className="px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-blue-300 transition-colors"
+          >
+            {submitting ? "保存中..." : "保存"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Delete Confirm Dialog ─────────────────────────── */
+
 function DeleteConfirmDialog({
-  open,
-  name,
-  onClose,
-  onConfirm,
+  open, name, onClose, onConfirm,
 }: {
   open: boolean;
   name: string;
@@ -146,4 +304,3 @@ function DeleteConfirmDialog({
     </div>
   );
 }
-

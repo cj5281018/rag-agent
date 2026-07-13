@@ -1,23 +1,30 @@
-"""ChromaDB 向量存储封装 —— 对应 Java 的 VectorStoreService + MilvusVectorStoreService
+"""ChromaDB 向量存储封装 —— 基于 LlamaIndex ChromaVectorStore
 
 提供:
     - 集合管理（按知识库名称 获取/创建/删除）
-    - 带嵌入的块插入
-    - 带元数据过滤的向量搜索
+    - 带预计算嵌入的块插入（委托给 LlamaIndex ChromaVectorStore）
+    - 带元数据过滤的向量搜索（委托给 LlamaIndex ChromaVectorStore）
     - 跨多个集合的全局搜索
+
+标准操作（add, search）使用 LlamaIndex 封装层；
+ChromaDB 特有操作（toggle, list, collection 命名）保持直接操作。
 """
 
 from __future__ import annotations
 
 import logging
 import re
+import hashlib
 import uuid
 from typing import Any, Sequence
 
 import chromadb
-from chromadb.api.types import EmbeddingFunction, Documents, Embeddings
 
-from app.config import ChromaDBConfig, EmbeddingConfig
+from llama_index.vector_stores.chroma import ChromaVectorStore as LIChromaVectorStore
+from llama_index.core.schema import TextNode
+from llama_index.core.vector_stores import VectorStoreQuery
+
+from app.config import ChromaDBConfig
 from app.core.embedding import EmbeddingService
 from app.models.chunk import VectorChunk
 from app.models.schemas import RetrievedChunk
@@ -25,20 +32,8 @@ from app.models.schemas import RetrievedChunk
 logger = logging.getLogger(__name__)
 
 
-class _BgeM3EmbeddingFunction(EmbeddingFunction):
-    """适配器：将 EmbeddingService 包装为 ChromaDB 的 EmbeddingFunction 接口"""
-
-    def __init__(self, embedding_service: EmbeddingService):
-        self._service = embedding_service
-
-    def __call__(self, input: Documents) -> Embeddings:
-        """将文档列表转为嵌入向量"""
-        texts = list(input)
-        return self._service.embed_batch(texts)
-
-
 class ChromaVectorStore:
-    """ChromaDB 向量存储 —— 对应 Java 的 VectorStoreService + MilvusVectorStoreService / PgVectorStoreService
+    """ChromaDB 向量存储 —— 嵌套 LlamaIndex ChromaVectorStore
 
     使用 ChromaDB + BGE-M3 嵌入。
     每个知识库拥有一个集合（以 kb_ 为前缀）。
@@ -53,7 +48,21 @@ class ChromaVectorStore:
         """初始化向量存储"""
         self._config = chroma_config
         self._client = client
-        self._ef = _BgeM3EmbeddingFunction(embedding_service)
+        # 包装 LlamaIndex ChromaVectorStore（按需懒加载）
+        self._li_stores: dict[str, LIChromaVectorStore] = {}
+
+    # ==================== LlamaIndex 封装管理 ====================
+
+    def _get_li_store(self, kb_name: str) -> LIChromaVectorStore:
+        """懒加载 LlamaIndex ChromaVectorStore 实例"""
+        if kb_name not in self._li_stores:
+            collection = self.get_or_create_collection(kb_name)
+            self._li_stores[kb_name] = LIChromaVectorStore(chroma_collection=collection)
+        return self._li_stores[kb_name]
+
+    def _clear_li_store(self, kb_name: str) -> None:
+        """清除 LlamaIndex 缓存（集合删除后调用）"""
+        self._li_stores.pop(kb_name, None)
 
     # ==================== 集合管理 ====================
 
@@ -63,7 +72,6 @@ class ChromaVectorStore:
         ChromaDB 要求名称仅包含 [a-zA-Z0-9._-]，3-512 字符。
         中文等字符会被编码为十六进制确保兼容。
         """
-        import hashlib
         prefix = self._config.collection_prefix
         # 先尝试直接使用（纯 ASCII 且长度达标）
         safe = re.sub(r'[^a-zA-Z0-9._-]', '_', kb_name).strip('._-')
@@ -83,7 +91,6 @@ class ChromaVectorStore:
         name = self._collection_name(kb_name)
         return self._client.get_or_create_collection(
             name=name,
-            embedding_function=self._ef,
             metadata={"kb_name": kb_name},
         )
 
@@ -92,8 +99,9 @@ class ChromaVectorStore:
         name = self._collection_name(kb_name)
         try:
             self._client.delete_collection(name)
+            self._clear_li_store(kb_name)
             logger.info("已删除集合: %s", name)
-        except ValueError:
+        except Exception:
             logger.warning("集合未找到: %s", name)
 
     def list_collections(self) -> list[str]:
@@ -113,36 +121,33 @@ class ChromaVectorStore:
     ) -> None:
         """向集合中插入块
 
-        每个块的嵌入由 ChromaDB 自动计算（通过 _ef）。
+        使用 LlamaIndex ChromaVectorStore.add()，传入预计算嵌入。
         存储的元数据字段用于过滤：kb_name, doc_id, block_type, chunk_index
         """
         if not chunks:
             return
 
-        collection = self.get_or_create_collection(kb_name)
+        store = self._get_li_store(kb_name)
 
-        ids = [c.chunk_id for c in chunks]
-        texts = [c.embedding_text or c.content for c in chunks]
-        metadatas = [
-            {
-                "kb_name": c.kb_name or kb_name,
-                "doc_id": c.doc_id or "",
-                "block_type": c.block_type,
-                "chunk_index": c.index,
-                "section_context": c.section_context or "",
-                "enabled": True,
-                **c.metadata,
-            }
-            for c in chunks
-        ]
+        nodes = []
+        for c in chunks:
+            node = TextNode(
+                id_=c.chunk_id,
+                text=c.embedding_text or c.content,
+                embedding=c.embedding,  # 预计算嵌入
+                metadata={
+                    "kb_name": c.kb_name or kb_name,
+                    "doc_id": c.doc_id or "",
+                    "block_type": c.block_type,
+                    "chunk_index": c.index,
+                    "section_context": c.section_context or "",
+                    "enabled": True,
+                    **c.metadata,
+                },
+            )
+            nodes.append(node)
 
-        # ChromaDB 通过注册的 EF 自动计算嵌入
-        collection.add(
-            ids=ids,
-            documents=texts,
-            metadatas=metadatas,
-        )
-
+        store.add(nodes)
         logger.info("已向集合 '%s' 添加 %d 个块", kb_name, len(chunks))
 
     def delete_chunks(self, kb_name: str, chunk_ids: list[str]) -> None:
@@ -170,31 +175,31 @@ class ChromaVectorStore:
         """在单个知识库中搜索
 
         必须提供 query_embedding 或 query_text 其中之一。
-        使用 query_text 时由 ChromaDB 的 EF 处理编码。
+        使用 LlamaIndex ChromaVectorStore.query()。
         """
         if not query_embedding and not query_text:
             raise ValueError("必须提供 query_embedding 或 query_text")
 
-        collection = self.get_or_create_collection(kb_name)
+        store = self._get_li_store(kb_name)
 
         # 默认只搜索已启用的分块（兼容没有 enabled 字段的老数据）
         base_filter = {"$or": [{"enabled": True}, {"enabled": {"$exists": False}}]}
         if where_filter:
             base_filter = {"$and": [base_filter, where_filter]}
 
-        kwargs: dict[str, Any] = dict(
-            n_results=top_k,
-            include=["documents", "metadatas", "distances"],
-            where=base_filter,
+        # 如需通过 query_text 搜索，先计算嵌入
+        if query_text and not query_embedding:
+            # 不包含 EmbeddingService 引用，由调用者负责
+            raise ValueError("search() 需要 query_embedding，请使用 embed_query 预计算")
+
+        query = VectorStoreQuery(
+            query_embedding=query_embedding,
+            similarity_top_k=top_k,
+            filters=base_filter,
         )
-        if query_text:
-            kwargs["query_texts"] = [query_text]
-        if query_embedding and not query_text:
-            kwargs["query_embeddings"] = [query_embedding]
+        result = store.query(query)
 
-        results = collection.query(**kwargs)
-
-        return self._to_retrieved_chunks(results, kb_name)
+        return self._li_result_to_chunks(result, kb_name)
 
     def search_multi(
         self,
@@ -206,7 +211,6 @@ class ChromaVectorStore:
         """跨多个知识库搜索并合并结果
 
         每个知识库获取 top_k 条结果，然后按分数合并。
-        对应 Java 的 MilvusRetrieverService.retrieveGlobal()
         """
         if not kb_names:
             return []
@@ -216,7 +220,6 @@ class ChromaVectorStore:
             try:
                 chunks = self.search(
                     kb_name=kb_name,
-                    query_text=query_text,
                     query_embedding=query_embedding,
                     top_k=top_k,
                 )
@@ -224,8 +227,8 @@ class ChromaVectorStore:
             except Exception as e:
                 logger.warning("知识库 '%s' 搜索失败: %s", kb_name, e)
 
-        # 按分数升序排列（ChromaDB 返回 L2 距离 —— 越低越好 → 取倒数）
-        all_chunks.sort(key=lambda c: c.score, reverse=False)
+        # 按分数降序排列（分数越高越相似）
+        all_chunks.sort(key=lambda c: c.score, reverse=True)
         return all_chunks[:top_k]
 
     def get_chunk_count(self, kb_name: str) -> int:
@@ -288,38 +291,32 @@ class ChromaVectorStore:
     # ==================== 辅助方法 ====================
 
     @staticmethod
-    def _to_retrieved_chunks(
-        results: dict,
+    def _li_result_to_chunks(
+        result: Any,
         kb_name: str,
     ) -> list[RetrievedChunk]:
-        """将 ChromaDB 查询结果转为 RetrievedChunk 列表
+        """将 LlamaIndex VectorStoreQueryResult 转为 RetrievedChunk 列表
 
-        ChromaDB 返回距离（默认为 L2）。值越低表示越相似。
-        我们取倒数得到 0-1 的分数。
+        LlamaIndex 返回的 similarities 为 ChromaDB 原始距离（L2）。
+        值越低表示越相似。取倒数得到 0-1 的分数。
         """
         chunks: list[RetrievedChunk] = []
 
-        ids = results.get("ids", [[]])[0]
-        docs = results.get("documents", [[]])[0]
-        dists = results.get("distances", [[]])[0]
-        metas = results.get("metadatas", [[]])[0]
-
-        if not ids:
+        if not result or not result.nodes:
             return chunks
 
-        for i in range(len(ids)):
-            # 将 L2 距离转为相似度分数 (1 / (1 + dist))
-            dist = float(dists[i]) if dists and i < len(dists) else 0.0
+        for i, node in enumerate(result.nodes):
+            # result.similarities 为 L2 距离，越小越相似
+            dist = float(result.similarities[i]) if result.similarities and i < len(result.similarities) else 0.0
             score = 1.0 / (1.0 + dist)
 
-            meta = metas[i] if metas and i < len(metas) else {}
             chunks.append(RetrievedChunk(
-                id=ids[i],
-                text=docs[i] if docs and i < len(docs) else "",
+                id=node.id_,
+                text=node.text,
                 score=score,
-                metadata=meta,
-                kb_name=meta.get("kb_name", kb_name),
-                doc_id=meta.get("doc_id", ""),
+                metadata=node.metadata,
+                kb_name=node.metadata.get("kb_name", kb_name),
+                doc_id=node.metadata.get("doc_id", ""),
             ))
 
         return chunks

@@ -47,6 +47,12 @@ export interface TraceDetail {
   startTime?: string;
   endTime?: string;
   nodes: TraceNode[];
+  // 补充链路元数据
+  conversationId?: string;
+  taskId?: string;
+  userId?: string;
+  entryMethod?: string;
+  createdAt?: string;
 }
 
 export interface TracePageResult {
