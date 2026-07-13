@@ -161,46 +161,6 @@ npm run dev
 
 ---
 
-## API 端点
-
-### 健康检查
-```bash
-curl http://localhost:8000/health
-```
-
-### 创建知识库
-```bash
-curl -X POST http://localhost:8000/api/knowledge-bases \
-  -H "Content-Type: application/json" \
-  -d '{"name": "my-kb", "description": "My knowledge base"}'
-```
-
-### 上传文档
-```bash
-curl -X POST http://localhost:8000/api/ingestion/upload \
-  -F "file=@/path/to/document.pdf" \
-  -F "kb_name=my-kb"
-```
-
-### 对话（SSE 流式）
-```bash
-curl -X POST http://localhost:8000/api/chat \
-  -H "Content-Type: application/json" \
-  -d '{"question": "文档讲了什么？", "conversation_id": ""}'
-```
-
-### 检索评估（查看检索中间结果）
-```bash
-curl "http://localhost:8000/api/eval?question=测试&kb_names=my-kb"
-```
-
-### 查看链路追踪
-```bash
-curl "http://localhost:8000/api/traces?page=1&size=10"
-```
-
----
-
 ## 项目结构
 
 ```
@@ -268,36 +228,6 @@ rag-agent/
 └── README.md
 ```
 
----
 
-## 运行测试
 
-```bash
-cd backend
-pytest tests/ -v
-```
 
----
-
-## 链路追踪
-
-系统内置完整的 RAG 链路追踪模块，自动记录每次对话的每个阶段耗时和状态：
-
-```json
-{
-  "traceId": "uuid",
-  "traceName": "rag-stream-chat",
-  "status": "success",
-  "durationMs": 3245.67,
-  "nodes": [
-    {"nodeName": "查询改写", "nodeType": "rewrite", "durationMs": 523.1, "status": "success"},
-    {"nodeName": "意图路由", "nodeType": "intent", "durationMs": 45.2, "status": "success"},
-    {"nodeName": "向量检索", "nodeType": "retrieve", "durationMs": 156.3, "status": "success"},
-    {"nodeName": "关键词检索", "nodeType": "retrieve", "durationMs": 12.8, "status": "success"},
-    {"nodeName": "重排序", "nodeType": "rerank", "durationMs": 89.5, "status": "success"},
-    {"nodeName": "LLM 生成", "nodeType": "llm", "durationMs": 2418.7, "status": "success"}
-  ]
-}
-```
-
-通过追踪数据可以精准定位 RAG 链路中的瓶颈环节，为系统优化提供数据支撑。
