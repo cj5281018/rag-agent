@@ -1,7 +1,6 @@
-"""简化版意图路由 —— 替代 Java 的 DefaultIntentClassifier + IntentResolver
+"""简化版意图路由
 
-Java 版：基于 LLM 的树形评分，针对完整意图树进行评分。
-Python 版：基于嵌入相似度的知识库描述匹配路由。
+基于嵌入相似度的知识库描述匹配路由。
 
 对于每个子问题，计算问题嵌入与每个知识库描述嵌入之间的余弦相似度。
 路由到相似度高于阈值的知识库。
@@ -22,9 +21,6 @@ logger = logging.getLogger(__name__)
 
 class IntentRouter:
     """简化版意图路由器 —— 基于嵌入相似度的知识库路由
-
-    替代 Java 的 DefaultIntentClassifier + IntentResolver + IntentTreeFactory
-    （13+ 个类） 为单个类。
 
     每个知识库有一个描述。路由器计算问题与每个知识库描述之间的
     相似度，找到最佳匹配。

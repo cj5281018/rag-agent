@@ -82,10 +82,10 @@ echo ""
 # ==================== 1. 企业制度 ====================
 echo "--- 1/3 Enterprise Samples ---"
 create_kb "hr-policies" "企业人力资源与 IT 支持制度文档"
-batch_upload "sources/java-samples/group" "hr-policies" "md"
+batch_upload "sources/sample-docs/group" "hr-policies" "md"
 
 create_kb "tech-standards" "技术安全规范文档"
-for f in $(find "sources/java-samples/biz" -name "*.md" -type f | sort); do
+for f in $(find "sources/sample-docs/biz" -name "*.md" -type f | sort); do
   upload_file "$f" "tech-standards"
 done
 echo ""

@@ -1,11 +1,4 @@
-"""分块策略基类 —— 对应 Java 的 ChunkingStrategy + ChunkingStrategyFactory
-
-Java 来源:
-    - core/chunk/ChunkingStrategy.java
-    - core/chunk/ChunkingStrategyFactory.java
-    - core/chunk/ChunkingMode.java（枚举）
-    - core/chunk/ChunkingOptions.java
-"""
+"""分块策略基类"""
 
 from __future__ import annotations
 
@@ -16,24 +9,24 @@ from app.models.chunk import ChunkingMode, ChunkingOptions, VectorChunk
 
 
 class ChunkingStrategy(ABC):
-    """分块策略接口 —— 对应 Java 的 ChunkingStrategy
+    """分块策略接口
 
     每个策略实现 chunk(text, config) → list[VectorChunk]
     """
 
     @abstractmethod
     def get_mode(self) -> ChunkingMode:
-        """返回模式标识（对应 Java 的 getType()）"""
+        """返回模式标识"""
         ...
 
     @abstractmethod
     def chunk(self, text: str, options: ChunkingOptions) -> list[VectorChunk]:
-        """将文本分块为 VectorChunk 列表（对应 Java 的 chunk(text, config)）"""
+        """将文本分块为 VectorChunk 列表"""
         ...
 
 
 class ChunkingStrategyFactory:
-    """分块策略工厂 —— 对应 Java 的 ChunkingStrategyFactory
+    """分块策略工厂
 
     自动注册策略，通过模式映射到具体的策略实例
     """

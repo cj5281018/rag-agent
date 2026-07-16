@@ -1,19 +1,14 @@
-"""Block-Aware 智能分块 —— 对应 Java 的 core/chunk/blockaware/ 包
+"""Block-Aware 智能分块
 
 这是最复杂的分块策略。它将每种 Block 类型分发到专门的块处理器，
 然后贪婪地将相邻的小块打包在一起。
-
-Java 来源:
-    - BlockAwareChunkerDispatcher.java
-    - ParagraphChunker.java, TableChunker.java, CodeChunker.java
-    - ListChunker.java, ImageChunker.java, HeadingHandler.java
-    - ChunkPacker.java, ChunkContext.java, BlockChunkConfig.java
 """
 
 from __future__ import annotations
 
 import copy
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -31,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class BlockChunkConfig:
-    """Block-Aware 分块配置 —— 对应 Java 的 BlockChunkConfig"""
+    """Block-Aware 分块配置"""
     max_chars: int = 512                        # 每块最大字符数
     overlap_chars: int = 50                     # 重叠字符数
     rows_per_chunk: int = 10                    # 每块表格行数
@@ -43,7 +38,7 @@ class BlockChunkConfig:
 
 
 class HeadingHandler:
-    """标题处理器 —— 对应 Java 的 HeadingHandler，维护块的大纲路径上下文"""
+    """标题处理器，维护块的大纲路径上下文"""
 
     def __init__(self):
         self._path: list[str] = []              # 当前大纲路径
@@ -52,7 +47,6 @@ class HeadingHandler:
     def update(self, heading_block: HeadingBlock) -> None:
         """根据标题级别更新大纲路径
 
-        对应 Java 的 `void update(HeadingBlock heading)`
         如果级别 > len(path)，则追加；否则截断再追加
         """
         level = heading_block.level
@@ -82,7 +76,7 @@ class HeadingHandler:
 
 @dataclass
 class ChunkContext:
-    """块上下文 —— 对应 Java 的 ChunkContext，在分发器中传递的可变状态
+    """块上下文，在分发器中传递的可变状态
 
     跟踪索引计数、累积内容、大纲路径等
     """
@@ -117,7 +111,7 @@ class _PartialChunk:
 
 
 class ChunkPacker:
-    """块打包器 —— 对应 Java 的 ChunkPacker
+    """块打包器
 
     将相邻的小文本块合并到 max_chars 以内，并添加块级重叠以保持上下文连贯
     """
@@ -126,10 +120,7 @@ class ChunkPacker:
         self._config = config
 
     def pack(self, chunks: list[VectorChunk]) -> list[VectorChunk]:
-        """贪婪合并相邻小块，然后添加重叠尾部
-
-        对应 Java 的 flush() + merge() 逻辑
-        """
+        """贪婪合并相邻小块，然后添加重叠尾部"""
         if not chunks:
             return []
 
@@ -146,7 +137,11 @@ class ChunkPacker:
         return merged
 
     def _merge_small(self, chunks: list[VectorChunk]) -> list[VectorChunk]:
-        """贪婪合并相邻小块，直到达到 max_chars"""
+        """贪婪合并相邻小块，直到达到 max_chars
+
+        特殊处理：表尾短字段（如 收款人：xxx / 复核：xxx）即使超限也强制合并到前一个chunk，
+        避免检索时关键字段因分块拆散而无法命中。
+        """
         if not chunks:
             return []
 
@@ -176,9 +171,36 @@ class ChunkPacker:
                         merge_chunk.section_context = chunk.section_context
                     continue
 
+                # 表尾短字段：即使超限也强制合并到前一个 chunk
+                # 场景：发票/表单的表格后紧跟"收款人：xxx"等字段
+                if self._is_tail_fields(chunk):
+                    if last.content:
+                        last.content += "\n" + chunk.content
+                    else:
+                        last.content = chunk.content
+                    last.embedding_text = last.content
+                    last.source_block_ids.extend(chunk.source_block_ids)
+                    continue
+
             result.append(copy.deepcopy(chunk))
 
         return result
+
+    @staticmethod
+    def _is_tail_fields(chunk: VectorChunk) -> bool:
+        """检测是否为表尾短字段块
+
+        特征: PARAGRAPH 类型、短文本（≤120字）、包含 key：value 字段模式
+        例如: "收款人：蔡翔\n复核：李晶\n开票人：朱韵洁"
+        """
+        if chunk.block_type not in ("PARAGRAPH", "STRUCTURE_AWARE"):
+            return False
+        text = chunk.content.strip()
+        if len(text) > 120:
+            return False
+        # 至少 1 个 "中文key：value" 格式的字段
+        fields = re.findall(r'[一-鿿\w]+[：:]\s*\S+', text)
+        return len(fields) >= 1
 
     def _add_overlap_tails(self, chunks: list[VectorChunk]) -> list[VectorChunk]:
         """添加上一块的尾部重叠以保持上下文连贯
@@ -217,7 +239,7 @@ class ChunkPacker:
 
 
 class ParagraphChunker:
-    """段落分块器 —— 对应 Java 的 ParagraphChunker"""
+    """段落分块器"""
 
     def __init__(self, config: BlockChunkConfig):
         self._config = config
@@ -290,7 +312,7 @@ class ParagraphChunker:
 
 
 class TableChunker:
-    """表格分块器 —— 对应 Java 的 TableChunker
+    """表格分块器
 
     将表格转为键值文本表示用于嵌入。
     按行数拆分大表格。
@@ -351,7 +373,7 @@ class TableChunker:
         self, headers: list[str], rows: list[list[str]],
         caption: str, chunk_idx: int,
     ) -> str:
-        """构建用于嵌入的键值表示 —— 对应 Java 的 TableChunker.buildEmbeddingText()"""
+        """构建用于嵌入的键值表示"""
         parts: list[str] = []
         if caption and chunk_idx == 0:
             parts.append(f"table: {caption}")
@@ -367,7 +389,7 @@ class TableChunker:
 
 
 class CodeChunker:
-    """代码分块器 —— 对应 Java 的 CodeChunker，将代码块作为原子单元保留"""
+    """代码分块器，将代码块作为原子单元保留"""
 
     def chunk(self, block: CodeBlock, ctx: ChunkContext) -> list[VectorChunk]:
         """将代码块分块（整体作为一块）"""
@@ -389,7 +411,7 @@ class CodeChunker:
 
 
 class ListChunker:
-    """列表分块器 —— 对应 Java 的 ListChunker，保留列表结构
+    """列表分块器，保留列表结构
 
     将长列表拆分为多个块，每个块注入标题上下文
     """
@@ -431,9 +453,9 @@ class ListChunker:
 
 
 class ImageChunker:
-    """图片分块器 —— 对应 Java 的 ImageChunker，保留图片引用
+    """图片分块器，保留图片引用
 
-    简化版：没有 VLM 描述（Java 版使用 VLM 生成描述）。
+    简化版：没有 VLM 描述。
     仅创建包含标题/alt 文本的块
     """
 
@@ -458,7 +480,7 @@ class ImageChunker:
 
 
 class BlockAwareChunkerDispatcher:
-    """Block-Aware 智能分块分发器 —— 对应 Java 的 BlockAwareChunkerDispatcher
+    """Block-Aware 智能分块分发器
 
     将每个 Block 分发到对应的类型化分块器，然后打包结果
     """
@@ -475,10 +497,7 @@ class BlockAwareChunkerDispatcher:
         self._packer = ChunkPacker(config)
 
     def dispatch(self, blocks: list[Block]) -> list[VectorChunk]:
-        """主入口：分发块并打包结果
-
-        对应 Java 的 dispatch(List<Block>)
-        """
+        """主入口：分发块并打包结果"""
         if not blocks:
             return []
 

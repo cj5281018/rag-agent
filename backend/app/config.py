@@ -1,4 +1,4 @@
-"""配置加载器 —— 对应 Java 的 RAGConfigProperties + AIModelProperties + RAGDefaultProperties"""
+"""配置加载器"""
 
 from __future__ import annotations
 

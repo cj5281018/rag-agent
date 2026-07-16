@@ -1,7 +1,7 @@
-"""Prompt 模板系统 —— 对应 Java 的 PromptTemplateLoader + RAGPromptService + ContextFormatter
+"""Prompt 模板系统
 
 - 从 templates/ 目录加载 Jinja2 模板
-- 基于片段渲染（对应 Java 的 StringTemplate 分段）
+- 基于片段渲染
 - 基于场景的消息构建（仅知识库、仅系统）
 """
 
@@ -19,9 +19,9 @@ logger = logging.getLogger(__name__)
 
 
 class PromptTemplateLoader:
-    """Prompt 模板加载器 —— 对应 Java 的 PromptTemplateLoader
+    """Prompt 模板加载器
 
-    使用 Jinja2 替代 Java 的 StringTemplate 库。
+    使用 Jinja2 模板引擎。
     模板存储在 templates/ 目录中。
     """
 
@@ -34,7 +34,7 @@ class PromptTemplateLoader:
         )
 
     def load(self, template_name: str) -> str:
-        """加载模板的源文本（对应 Java 的 load(templateName)）"""
+        """加载模板的源文本"""
         try:
             template = self._env.get_template(template_name)
             return template.render()
@@ -43,7 +43,7 @@ class PromptTemplateLoader:
             return ""
 
     def render(self, template_name: str, variables: dict[str, Any] | None = None) -> str:
-        """用变量渲染模板（对应 Java 的 render(templateName, variables)）"""
+        """用变量渲染模板"""
         try:
             template = self._env.get_template(template_name)
             return template.render(**(variables or {}))
@@ -56,7 +56,7 @@ class PromptTemplateLoader:
 
 
 class RAGPromptService:
-    """RAG Prompt 服务 —— 对应 Java 的 RAGPromptService
+    """RAG Prompt 服务
 
     构建 LLM 聊天的完整消息列表，选择合适的系统提示词
     并格式化检索上下文。
@@ -73,8 +73,6 @@ class RAGPromptService:
         history: list[ChatMessage] | None = None,
     ) -> list[ChatMessage]:
         """构建知识库增强回答的消息
-
-        对应 Java 的 RAGPromptService.buildStructuredMessages()（知识库场景）
 
         参数:
             question: 用户改写后的问题
@@ -109,10 +107,7 @@ class RAGPromptService:
         question: str,
         history: list[ChatMessage] | None = None,
     ) -> list[ChatMessage]:
-        """构建纯系统聊天的消息（无检索）
-
-        对应 Java 的 handleSystemOnly() 路径
-        """
+        """构建纯系统聊天的消息（无检索）"""
         messages: list[ChatMessage] = []
 
         system = self._templates.load("answer_chat_system.j2")

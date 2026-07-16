@@ -1,4 +1,4 @@
-"""交叉编码器重排序器 —— 对应 Java 的 RerankPostProcessor + RerankService + BaiLianRerankClient
+"""交叉编码器重排序器
 
 使用本地 BGE-Reranker-v2-m3 模型，通过 sentence-transformers CrossEncoder 进行重排序。
 没有外部 API —— 在本地 CPU/GPU 上运行。
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class CrossEncoderReranker:
-    """交叉编码器重排序器 —— 对应 Java 的 RerankPostProcessor + RerankService
+    """交叉编码器重排序器
 
     使用本地 Cross-Encoder 模型（BGE-Reranker）进行相关性评分。
     为每条（查询，块文本）对打分，返回 top_n 结果。
@@ -36,10 +36,7 @@ class CrossEncoderReranker:
         candidates: list[RetrievedChunk],
         top_n: int = 5,
     ) -> list[RetrievedChunk]:
-        """按查询相关性对候选块重新排序
-
-        对应 Java 的 RerankService.rerank()
-        """
+        """按查询相关性对候选块重新排序"""
         if not candidates:
             return []
         if len(candidates) <= top_n:

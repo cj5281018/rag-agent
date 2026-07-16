@@ -1,4 +1,4 @@
-"""文档摄取 API —— 对应 Java 的 IngestionPipelineController + KnowledgeDocumentController
+"""文档摄取 API
 
 端点:
     POST   /api/ingestion/upload      — 上传文件并摄取到知识库（含 MD5 去重）

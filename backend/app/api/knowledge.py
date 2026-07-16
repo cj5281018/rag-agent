@@ -1,4 +1,4 @@
-"""知识库管理 API —— 对应 Java 的 KnowledgeBaseController + KnowledgeDocumentController
+"""知识库管理 API
 
 端点:
     POST   /api/knowledge-bases                          — 创建知识库

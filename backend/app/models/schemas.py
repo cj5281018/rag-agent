@@ -1,9 +1,4 @@
-"""API 层的 Pydantic 模型 —— 对应 Java 的框架约定 + RAG DTO
-
-Java 来源:
-    - framework/convention/ChatMessage.java, ChatRequest.java, RetrievedChunk.java, Result.java
-    - rag/dto/ (RewriteResult, SubQuestionIntent, RetrievalContext, IntentGroup, 等)
-"""
+"""API 层的 Pydantic 模型"""
 
 from __future__ import annotations
 
@@ -24,7 +19,7 @@ class MessageRole(str, Enum):
 
 
 class ChatMessage(BaseModel):
-    """聊天消息 —— 对应 Java ChatMessage"""
+    """聊天消息"""
     role: MessageRole                                                    # 角色
     content: str                                                         # 内容
     thinking_content: str | None = None                                  # 思考过程（用于显示）
@@ -46,7 +41,7 @@ class ChatMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    """聊天请求 —— 对应 Java ChatRequest"""
+    """聊天请求"""
     messages: list[ChatMessage]                                          # 消息列表
     temperature: float = 0.0                                             # 生成温度
     top_p: float | None = 1.0                                           # top-p 采样
@@ -59,7 +54,7 @@ class ChatRequest(BaseModel):
 
 
 class RetrievedChunk(BaseModel):
-    """检索结果块 —— 对应 Java RetrievedChunk"""
+    """检索结果块"""
     id: str = ""                                                         # 块 ID
     text: str = ""                                                       # 文本内容
     score: float = 0.0                                                   # 相关性分数
@@ -69,13 +64,13 @@ class RetrievedChunk(BaseModel):
 
 
 class RewriteResult(BaseModel):
-    """查询改写结果 —— 对应 Java RewriteResult"""
+    """查询改写结果"""
     rewritten_question: str = ""                                         # 改写后的问题
     sub_questions: list[str] = Field(default_factory=list)               # 拆分的子问题列表
 
 
 class SubQuestionIntent(BaseModel):
-    """子问题意图 —— 对应 Java SubQuestionIntent"""
+    """子问题意图"""
     sub_question: str = ""                                               # 子问题
     target_kbs: list[str] = Field(default_factory=list)                  # 目标知识库列表
     score: float = 0.0                                                   # 匹配分数
@@ -87,7 +82,7 @@ class IntentGroup(BaseModel):
 
 
 class RetrievalContext(BaseModel):
-    """检索上下文 —— 对应 Java RetrievalContext"""
+    """检索上下文"""
     kb_context: str = ""                                                 # 格式化的知识库上下文文本
     intent_chunks: dict[str, list[RetrievedChunk]] = Field(default_factory=dict)  # 按意图分组的块
     target_kbs: list[str] = Field(default_factory=list)                  # 检索的目标知识库
@@ -150,7 +145,7 @@ class EvalResponse(BaseModel):
 
 
 class ApiResponse(BaseModel):
-    """通用 API 响应 —— 对应 Java Result<T>"""
+    """通用 API 响应"""
     success: bool = True                                                 # 是否成功
     message: str = ""                                                    # 消息
     data: Any = None                                                     # 数据

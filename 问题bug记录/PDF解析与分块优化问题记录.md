@@ -28,7 +28,7 @@
 **决策**：
 - **前台** `/`：纯聊天页，侧边栏只有会话列表 + 底部"后台管理"入口
 - **后台** `/admin/*`：独立的 AdminLayout + 侧边栏，包含知识库管理和链路追踪
-- 与原 Java 项目的架构保持一致
+- 与原项目的架构保持一致
 
 **实施**：
 - 前端目录重组为 `pages/front/` + `pages/admin/`
@@ -156,7 +156,7 @@ async def _stage_intent(self, ctx):
 
 **问题**：所有新会话统一显示"新会话 1"，用户无法区分。
 
-**解决**：参照原 Java 项目 `ConversationTitleGenerator`，在 SSE 流式回答完成后用 LLM 根据用户第一句话生成标题。
+**解决**：参照原项目会话标题生成逻辑，在 SSE 流式回答完成后用 LLM 根据用户第一句话生成标题。
 
 **流程**：
 ```
@@ -511,6 +511,7 @@ def _merge_table_footers(text: str) -> str:
 | 文件 | 涉及问题 |
 |------|---------|
 | `backend/app/ingestion/parsers.py` | PDF 解析回退链路 + OCR 调用 + `_merge_table_footers()` |
+| `backend/app/core/chunking/block_aware.py` | Block-Aware 智能分块（表尾字段拆分根因）+ `_is_tail_fields()` 强制合并（2026-07-16） |
 | `backend/app/core/chunking/structure_aware.py` | 结构感知分块（表尾字段拆分根因） |
 | `backend/app/core/retrieval/rerank.py` | 重排序 sigmoid 分数修复 |
 | `backend/app/core/vector_store.py` | ChromaDB 中文命名 + 分块启用/禁用 |
@@ -524,4 +525,211 @@ def _merge_table_footers(text: str) -> str:
 |------|------|------|
 | 中文 PDF 文本提取失败 | ✅ 已解决 | 5 层解析回退 + PaddleOCR 云 API |
 | 重排序分数超过 100% | ✅ 已解决 | CrossEncoder logits → sigmoid 归一化 |
-| 表尾字段检索不到 | ✅ 已解决 | `_merge_table_footers()` 正则合并 |
+| 表尾字段检索不到 | ✅ 已解决 | `_merge_table_footers()` 正则合并 + `_is_tail_fields()` 强制合并 |
+
+---
+
+## 八、框架迁移引入的 Bug（2026-07-16）
+
+> 背景：`refactor/framework-migration` 分支将手写代码替换为 LangChain / LlamaIndex 框架实现，过程中引入以下 Bug。
+
+---
+
+### 8.1 重启后历史会话丢失
+
+**现象**：关闭后端和前端，重新启动后，侧边栏的历史会话全部消失。但磁盘上 `storage/conversations/` 目录中的 JSON 文件仍然存在且内容完整。
+
+**根因**：`memory.py` 的 `append()` 方法调用 `_save_conv()`，`_save_conv()` 内通过 `mem.get()` 从 LlamaIndex `ChatSummaryMemoryBuffer` 读取消息写回 JSON。但 Memory 实例是懒加载的（`_get_or_create_memory` 只在 `load_history()` / `save_exchange()` 时调用），`append()` 时 Memory 可能还没创建 → `mem.get()` 返回空列表 → JSON 文件的 `messages` 字段被空数组覆盖。
+
+```
+用户发消息 → append(user_msg)
+  → _save_conv()
+    → mem = self._memories.get(conv_id)  # 懒加载，可能为 None
+    → mem.get() → []                     # 空
+    → data["messages"] = []              # 💥 覆盖了旧的 12 条消息！
+    → json.dump(data)                    # 写入磁盘
+```
+
+**解决**：`append()` 改为调用 `_append_message_to_file()`，直接读取 JSON 文件追加消息，不再经过 Memory 实例。`_save_conv()` 增加保护：Memory 未创建或消息为空时不覆盖 JSON 中已有的 `messages` 字段。
+
+**涉及文件**：[backend/app/core/memory.py](backend/app/core/memory.py)
+
+**关键改动**：
+```python
+# append() 改用追加模式
+def append(self, conversation_id, message):
+    ...
+    self._append_message_to_file(conversation_id, message)  # 直接追加入 JSON
+
+# _save_conv() 加条件保护
+if mem:
+    li_messages = mem.get()
+    if li_messages:          # 🔧 关键：只在有消息时才覆盖
+        data["messages"] = [...]
+```
+
+---
+
+### 8.2 向量搜索报 `'dict' object has no attribute 'condition'`
+
+**现象**：上传文档后的 RAG 对话中，每次检索都报错：
+
+```
+WARNING app.core.vector_store: 知识库 '公司资料' 搜索失败: 'dict' object has no attribute 'condition'
+```
+
+**根因**：`llama-index-vector-stores-chroma` 从 0.2.x 升级到 0.3.0 后，`VectorStoreQuery.filters` 参数不再接受原生 Python dict（ChromaDB 的 `where` 格式），要求使用 `MetadataFilters` 对象。代码传入了 `{"$or": [{"enabled": True}, ...]}` 导致内部访问 `.condition` 属性时报错。
+
+**解决**：`search()` 方法改为直接使用 ChromaDB 原生的 `collection.query()` 方法，绕过 LlamaIndex 的 `VectorStoreQuery` 封装。原生 API 接受 dict 格式的 `where` 参数，无需转换。新增 `_chroma_result_to_chunks()` 方法处理 ChromaDB 原生返回格式。
+
+**涉及文件**：[backend/app/core/vector_store.py](backend/app/core/vector_store.py)
+
+**关键改动**：
+```python
+# 修复前: 走 LlamaIndex VectorStoreQuery（0.3.x 不再接受 dict filter）
+query = VectorStoreQuery(query_embedding=..., filters={"$or": [...]})
+result = store.query(query)  # ❌ 'dict' object has no attribute 'condition'
+
+# 修复后: 走 ChromaDB 原生 collection.query()
+result = collection.query(
+    query_embeddings=[query_embedding],
+    n_results=top_k,
+    where={"$or": [...]},   # ✅ 原生 ChromaDB 接受 dict
+    include=["documents", "metadatas", "distances"],
+)
+```
+
+---
+
+### 8.3 OCR 真实文本被乱码 PDF "打败"
+
+**现象**：重新上传电子发票 PDF 后，日志显示：
+
+```
+OCR API 提取 PDF: 2917 字符, 187 中文字符        ← OCR 真实文本
+PDF 提取选用 pdfplumber: 607 字符, 203 中文字符    ← 💥 乱码但中文字数更多！
+```
+
+最终选用了 pdfplumber（607 字、仅 2 个 chunk），表尾字段完全未包含在结果中。Agent 依然回答"查不到收款人、复核、开票人信息"。
+
+**根因**：`_extract_text()` 的选择逻辑按中文字符数排序。电子发票 PDF 使用非标准字体编码，pdfplumber 读取到的字符虽然是乱码，但其 Unicode 码点恰好落在 `一-鿿`（U+4E00-U+9FFF）范围内，被误判为"中文"。203 个假中文 > 187 个真中文 → pdfplumber 胜出。
+
+**解决**：增加 **OCR 优先策略**：当 OCR 方法产生 >500 总字符的结果时，直接选用 OCR，不再参与中文字数竞赛。OCR 是基于图像识别的，输出的文本一定是真实可读的；而 pdfplumber/pdfminer 等文本提取方法对非标准字体 PDF 会产生乱码。
+
+**涉及文件**：[backend/app/ingestion/parsers.py](backend/app/ingestion/parsers.py)
+
+**关键改动**：
+```python
+# 修复前: 纯中文计数竞赛
+results.sort(key=lambda x: x[2], reverse=True)  # 按中文字数
+best = results[0]
+
+# 修复后: OCR 优先（>500 字符时）
+ocr_results = [r for r in results if r[0] == "ocr"]
+if ocr_results and ocr_results[0][3] > 500:
+    best = ocr_results[0]  # ✅ OCR 的真实文本直接采用
+else:
+    results.sort(key=lambda x: x[2], reverse=True)  # 兜底：中文字数竞赛
+    best = results[0]
+```
+
+---
+
+### 8.4 表尾字段检索不到（回归）
+
+**现象**：OCR 正确识别了 2917 字符（包括"收款人：蔡翔"、"复核：李晶"、"开票人：朱韵洁"），`_merge_table_footers()` 也正确合并了表尾段落到一起，但 Agent 询问"收款人是谁"时仍回答找不到。
+
+**根因**：问题不在解析层而在分块层。`_merge_table_footers()` 将 3 个表尾字段合并成 1 个段落（~50 字），但这个短段落经过 `ChunkPacker._merge_small()` 时，前一个 chunk（表格正文）已经接近 `max_chars=512`，无法合并。表尾字段成为独立的小 chunk，语义信号弱，Cross-Encoder 重排序得分低，最终被挤出 `top_k`，LLM 看不到。
+
+```
+合并后的段落: "收款人：蔡翔\n复核：李晶\n开票人：朱韵洁" (50字)
+  → ChunkPacker: 前一个chunk(表格) = 500字, 合并 = 550 > 512 ❌
+  → 独立成 chunk
+  → 检索: 向量相似度低 + Cross-Encoder 排名低 → 掉出 top_k
+```
+
+**解决**：在 `ChunkPacker` 中新增 `_is_tail_fields()` 方法，检测"包含 `key：value` 字段模式的短段落（≤120字）"，匹配时即使超出 `max_chars` 也强制合并到前一个 chunk。
+
+**涉及文件**：[backend/app/core/chunking/block_aware.py](backend/app/core/chunking/block_aware.py)
+
+**关键改动**：
+```python
+# _merge_small() 中新增:
+if self._is_tail_fields(chunk):
+    # 表尾字段：即使超限也强制合并
+    last.content += "\n" + chunk.content
+    continue
+
+# 新增检测方法:
+@staticmethod
+def _is_tail_fields(chunk) -> bool:
+    if chunk.block_type not in ("PARAGRAPH", "STRUCTURE_AWARE"):
+        return False
+    text = chunk.content.strip()
+    if len(text) > 120:
+        return False
+    fields = re.findall(r'[一-鿿\w]+[：:]\s*\S+', text)
+    return len(fields) >= 1
+```
+
+---
+
+### 8.5 `_merge_table_footers` 只匹配 HTML 表格格式
+
+**现象**：`_merge_table_footers()` 的正则只匹配 `</table>` HTML 标签后的短字段。如果 PaddleOCR 输出的是 Markdown 格式表格（`| xxx | xxx |`），表尾字段不会被合并。
+
+**根因**：PaddleOCR API 的输出格式可能变化——有时输出 HTML `<table>` 标签，有时输出 Markdown `| col | col |` 表格。原正则只处理了 HTML 格式。
+
+**解决**：增加 Markdown 表格尾部匹配模式。`_merge_table_footers()` 使用两个正则先后处理 HTML 和 Markdown 两种格式。
+
+**涉及文件**：[backend/app/ingestion/parsers.py](backend/app/ingestion/parsers.py)
+
+**关键改动**：
+```python
+# 新增 Markdown 表格尾部匹配
+md_pattern = re.compile(
+    r'(^\|.+\|\s*$)\s*\n\s*'        # Markdown 表格行（以 | 开头结尾）
+    r'((?:[一-鿿\w]+[：:][^\n]{1,30}\s*\n?\s*)+)',  # 短字段行
+    re.MULTILINE,
+)
+text = html_pattern.sub(_merge, text)
+text = md_pattern.sub(_merge, text)    # 双重处理
+```
+
+---
+
+### 8.6 LangChain Memory 迁移到 LangGraph — 改用 LlamaIndex
+
+**背景**：重构时将 `memory.py` 从手写实现改为 LangChain `ConversationSummaryBufferMemory`。但 LangChain 已将 `langchain.memory` 模块标记为 deprecated，迁移到了 `langgraph`。继续使用 LangChain 会产生额外的依赖和兼容性问题。
+
+**解决**：改用 LlamaIndex 的 `ChatSummaryMemoryBuffer`，功能等价：
+- 滑动窗口截断 → `token_limit` 参数
+- LLM 摘要压缩 → 内置自动触发
+- 消息管理 → `mem.put()` / `mem.get()` API
+
+**涉及文件**：[backend/app/core/memory.py](backend/app/core/memory.py)
+
+**关键改动**：
+```python
+# LangChain（已废弃）
+from langchain.memory import ConversationSummaryBufferMemory
+from langchain_openai import ChatOpenAI
+mem = ConversationSummaryBufferMemory(llm=ChatOpenAI(...))
+
+# LlamaIndex（替代方案）
+from llama_index.core.memory import ChatSummaryMemoryBuffer
+mem = ChatSummaryMemoryBuffer.from_defaults(llm=llm_client._llm, token_limit=...)
+```
+
+---
+
+## 九、2026-07-16 Bug 修复总结
+
+| # | Bug | 根因 | 修复方案 | 涉及文件 |
+|---|-----|------|---------|---------|
+| 8.1 | 重启后历史会话丢失 | `append()` 通过空 Memory 写回 JSON，覆盖已有消息 | 改为 `_append_message_to_file()` 直接追加 | `memory.py` |
+| 8.2 | 向量搜索 condition 报错 | llama-index 0.3.x `VectorStoreQuery.filters` 不再接受 dict | 改用 ChromaDB 原生 `collection.query()` | `vector_store.py` |
+| 8.3 | OCR 真实文本被乱码打败 | 中文字数排序被乱码 PDF 的"假中文"欺骗 | OCR 总字符 >500 时优先选用 | `parsers.py` |
+| 8.4 | 表尾字段检索不到（回归） | ChunkPacker 拒绝合并超限的短字段 chunk | `_is_tail_fields()` 检测并强制合并 | `block_aware.py` |
+| 8.5 | Markdown 表格尾部不合并 | 正则只匹配 HTML `</table>` | 增加 Markdown 表格模式 | `parsers.py` |
+| 8.6 | LangChain memory 废弃 | `langchain.memory` 已迁移到 langgraph | 改用 LlamaIndex `ChatSummaryMemoryBuffer` | `memory.py` |

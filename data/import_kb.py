@@ -16,13 +16,13 @@ KNOWLEDGE_BASES = [
     {
         "name": "hr-policies",
         "description": "企业人力资源与 IT 支持制度文档",
-        "source_dir": "sources/java-samples/group",
+        "source_dir": "sources/sample-docs/group",
         "ext": "md",
     },
     {
         "name": "tech-standards",
         "description": "技术安全规范文档",
-        "source_dir": "sources/java-samples/biz",
+        "source_dir": "sources/sample-docs/biz",
         "ext": "md",
     },
     {

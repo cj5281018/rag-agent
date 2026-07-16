@@ -1,4 +1,4 @@
-"""会话管理 API —— 对应 Java 的 ConversationController
+"""会话管理 API
 
 端点:
     GET    /api/conversations       — 列出所有会话

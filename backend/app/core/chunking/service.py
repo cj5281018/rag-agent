@@ -1,4 +1,4 @@
-"""结构化分块服务 —— 对应 Java 的 StructuredChunkingService
+"""结构化分块服务
 
 Block-Aware 分块和传统分块（固定大小/结构感知）的统一入口。
 决策逻辑:
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 class StructuredChunkingService:
-    """结构化分块服务 —— 对应 Java 的 StructuredChunkingService
+    """结构化分块服务
 
     系统中所有分块的单例决策入口。
     同时用于摄取管道和直接知识文档处理。
@@ -47,7 +47,7 @@ class StructuredChunkingService:
         options: ChunkingOptions | None = None,
         rows_per_chunk: int | None = None,
     ) -> list[VectorChunk]:
-        """统一分块入口 —— 对应 Java 的 StructuredChunkingService.chunk()
+        """统一分块入口
 
         参数:
             blocks: 解析后的文档块（可能为空）
@@ -139,7 +139,7 @@ class StructuredChunkingService:
     def _to_block_chunk_config(
         self, options: ChunkingOptions, rows_per_chunk: int | None,
     ) -> BlockChunkConfig:
-        """从传统 ChunkingOptions 派生 BlockChunkConfig（键名与 Java 端相同）"""
+        """从传统 ChunkingOptions 派生 BlockChunkConfig"""
         cfg = options.to_config_map()
 
         max_chars = self._first_positive(cfg, "chunkSize", "targetChars", "maxChars")

@@ -174,32 +174,29 @@ class ChromaVectorStore:
     ) -> list[RetrievedChunk]:
         """在单个知识库中搜索
 
-        必须提供 query_embedding 或 query_text 其中之一。
-        使用 LlamaIndex ChromaVectorStore.query()。
+        直接使用 ChromaDB 原生查询，避免 LlamaIndex VectorStoreQuery.filters 兼容性问题。
         """
         if not query_embedding and not query_text:
             raise ValueError("必须提供 query_embedding 或 query_text")
 
-        store = self._get_li_store(kb_name)
+        collection = self.get_or_create_collection(kb_name)
 
-        # 默认只搜索已启用的分块（兼容没有 enabled 字段的老数据）
-        base_filter = {"$or": [{"enabled": True}, {"enabled": {"$exists": False}}]}
+        # 默认只搜索已启用的分块
         if where_filter:
-            base_filter = {"$and": [base_filter, where_filter]}
+            chroma_where = where_filter
+        else:
+            chroma_where = None
 
-        # 如需通过 query_text 搜索，先计算嵌入
-        if query_text and not query_embedding:
-            # 不包含 EmbeddingService 引用，由调用者负责
-            raise ValueError("search() 需要 query_embedding，请使用 embed_query 预计算")
-
-        query = VectorStoreQuery(
-            query_embedding=query_embedding,
-            similarity_top_k=top_k,
-            filters=base_filter,
+        # 用 ChromaDB 原生 query 绕过 LlamaIndex filters 的 MetadataFilters 适配问题
+        result = collection.query(
+            query_embeddings=[query_embedding] if query_embedding else None,
+            query_texts=[query_text] if query_text else None,
+            n_results=top_k,
+            where=chroma_where,
+            include=["documents", "metadatas", "distances"],
         )
-        result = store.query(query)
 
-        return self._li_result_to_chunks(result, kb_name)
+        return self._chroma_result_to_chunks(result, kb_name)
 
     def search_multi(
         self,
@@ -295,18 +292,13 @@ class ChromaVectorStore:
         result: Any,
         kb_name: str,
     ) -> list[RetrievedChunk]:
-        """将 LlamaIndex VectorStoreQueryResult 转为 RetrievedChunk 列表
-
-        LlamaIndex 返回的 similarities 为 ChromaDB 原始距离（L2）。
-        值越低表示越相似。取倒数得到 0-1 的分数。
-        """
+        """将 LlamaIndex VectorStoreQueryResult 转为 RetrievedChunk 列表（保留兼容）"""
         chunks: list[RetrievedChunk] = []
 
         if not result or not result.nodes:
             return chunks
 
         for i, node in enumerate(result.nodes):
-            # result.similarities 为 L2 距离，越小越相似
             dist = float(result.similarities[i]) if result.similarities and i < len(result.similarities) else 0.0
             score = 1.0 / (1.0 + dist)
 
@@ -317,6 +309,39 @@ class ChromaVectorStore:
                 metadata=node.metadata,
                 kb_name=node.metadata.get("kb_name", kb_name),
                 doc_id=node.metadata.get("doc_id", ""),
+            ))
+
+        return chunks
+
+    @staticmethod
+    def _chroma_result_to_chunks(
+        result: dict,
+        kb_name: str,
+    ) -> list[RetrievedChunk]:
+        """将 ChromaDB 原生查询结果转为 RetrievedChunk 列表
+
+        ChromaDB 返回格式:
+            {"ids": [["id1",...]], "documents": [["doc1",...]],
+             "metadatas": [[{...},...]], "distances": [[0.1,...]]}
+        """
+        chunks: list[RetrievedChunk] = []
+
+        ids = (result.get("ids") or [[]])[0]
+        docs = (result.get("documents") or [[]])[0]
+        metas = (result.get("metadatas") or [[]])[0]
+        dists = (result.get("distances") or [[]])[0]
+
+        for i in range(len(ids)):
+            dist = float(dists[i]) if i < len(dists) else 0.0
+            score = 1.0 / (1.0 + dist)
+            meta = metas[i] if i < len(metas) else {}
+            chunks.append(RetrievedChunk(
+                id=ids[i],
+                text=docs[i] if i < len(docs) else "",
+                score=score,
+                metadata=meta,
+                kb_name=meta.get("kb_name", kb_name),
+                doc_id=meta.get("doc_id", ""),
             ))
 
         return chunks

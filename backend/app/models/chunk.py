@@ -1,11 +1,4 @@
-"""核心数据模型 —— 对应 Java 的 Block / ParsedDocument / VectorChunk / ChunkingOptions
-
-Java 来源:
-    - core/parser/model/Block.java 及其子类
-    - core/parser/model/ParsedDocument.java
-    - core/chunk/VectorChunk.java
-    - core/chunk/ChunkingOptions.java
-"""
+"""核心数据模型"""
 
 from __future__ import annotations
 
@@ -15,7 +8,7 @@ from enum import Enum
 from typing import Any
 
 
-# ==================== 块类型（来自 Java core/parser/model/） ====================
+# ==================== 块类型 ====================
 
 
 class BlockType(str, Enum):
@@ -30,7 +23,7 @@ class BlockType(str, Enum):
 
 
 class ChunkingMode(str, Enum):
-    """分块模式枚举（对应 Java ChunkingMode）"""
+    """分块模式枚举"""
     FIXED_SIZE = "fixed_size"               # 固定大小分块
     STRUCTURE_AWARE = "structure_aware"      # 结构感知分块
     BLOCK_AWARE = "block_aware"             # Block-Aware 智能分块
@@ -38,7 +31,7 @@ class ChunkingMode(str, Enum):
 
 @dataclass
 class Provenance:
-    """来源信息 —— 对应 Java Provenance，记录文件来源和位置"""
+    """来源信息，记录文件来源和位置"""
     source: str = ""                                                     # 来源描述
     page: int | None = None                                              # 页码
     bbox: tuple[float, float, float, float] | None = None                # 边界框 (x1, y1, x2, y2)
@@ -46,7 +39,7 @@ class Provenance:
 
 @dataclass
 class AssetRef:
-    """外部资源引用 —— 对应 Java AssetRef，如图片等"""
+    """外部资源引用，如图片等"""
     asset_id: str = ""                                                   # 资源 ID
     mime_type: str = ""                                                  # MIME 类型
     url: str = ""                                                        # 资源 URL
@@ -55,7 +48,7 @@ class AssetRef:
 
 @dataclass
 class Block:
-    """基础块 —— 对应 Java Block"""
+    """基础块"""
     id: str = field(default_factory=lambda: str(uuid.uuid4()))           # 唯一 ID
     block_type: BlockType = BlockType.PARAGRAPH                          # 块类型
     provenance: Provenance | None = None                                 # 来源信息
@@ -124,19 +117,19 @@ class ImageBlock(Block):
 
 @dataclass
 class ParsedDocument:
-    """解析后的文档 —— 对应 Java ParsedDocument"""
+    """解析后的文档"""
     title: str = ""                                                      # 文档标题
     blocks: list[Block] = field(default_factory=list)                    # 块列表
     metadata: dict[str, Any] = field(default_factory=dict)              # 文档元数据
     fallback_text: str = ""                                              # 块为空时的原始文本
 
 
-# ==================== 分块类型（来自 Java core/chunk/） ====================
+# ==================== 分块类型 ====================
 
 
 @dataclass
 class ChunkingOptions:
-    """分块选项 —— 对应 Java ChunkingOptions"""
+    """分块选项"""
     mode: ChunkingMode = ChunkingMode.STRUCTURE_AWARE                     # 分块模式
     chunk_size: int = 512                                                # 块大小（固定模式）
     overlap_size: int = 64                                               # 重叠大小
@@ -145,7 +138,7 @@ class ChunkingOptions:
     max_chars: int = 1800                                                # 最大字符数
 
     def to_config_map(self) -> dict[str, int]:
-        """转为配置字典（与 Java 端兼容的键名）"""
+        """转为配置字典"""
         return {
             "chunkSize": self.chunk_size,
             "overlapSize": self.overlap_size,
@@ -157,7 +150,7 @@ class ChunkingOptions:
 
 @dataclass
 class VectorChunk:
-    """向量块 —— 对应 Java VectorChunk，准备嵌入的单个文本块"""
+    """向量块，准备嵌入的单个文本块"""
     chunk_id: str = field(default_factory=lambda: str(uuid.uuid4()))      # 块 ID
     index: int = 0                                                        # 块序号
     content: str = ""                                                     # 原始内容

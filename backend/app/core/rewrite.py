@@ -1,4 +1,4 @@
-"""查询改写服务 —— 对应 Java 的 MultiQuestionRewriteService
+"""查询改写服务
 
 基于 LLM 的查询改写，支持子问题拆分。
 当 LLM 不可用时，回退到简单的标点符号拆分。
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 class QueryRewriteService:
-    """查询改写服务 —— 对应 Java 的 MultiQuestionRewriteService
+    """查询改写服务
 
     处理阶段:
         1. （可选）基于 LLM 的改写 + 子问题分解
@@ -53,10 +53,7 @@ class QueryRewriteService:
         question: str,
         history: list[ChatMessage] | None = None,
     ) -> RewriteResult:
-        """改写问题并拆分为子问题
-
-        对应 Java 的 MultiQuestionRewriteService.rewriteWithSplit()
-        """
+        """改写问题并拆分为子问题"""
         if not self._enabled:
             normalized = self._normalize(question)
             subs = self._rule_based_split(normalized)
@@ -75,10 +72,7 @@ class QueryRewriteService:
         question: str,
         history: list[ChatMessage],
     ) -> RewriteResult:
-        """调用 LLM 进行改写 + 拆分
-
-        对应 Java 的 callLLMRewriteAndSplit()
-        """
+        """调用 LLM 进行改写 + 拆分"""
         messages: list[ChatMessage] = [
             ChatMessage.system(self.SYSTEM_PROMPT),
         ]
@@ -110,10 +104,7 @@ class QueryRewriteService:
         return RewriteResult(rewritten_question=normalized, sub_questions=subs)
 
     def _parse_response(self, raw: str) -> RewriteResult | None:
-        """解析 LLM 的 JSON 响应
-
-        对应 Java 的 parseRewriteAndSplit()
-        """
+        """解析 LLM 的 JSON 响应"""
         try:
             # 去除 Markdown 代码块标记
             cleaned = self._strip_markdown_fence(raw)
@@ -137,10 +128,7 @@ class QueryRewriteService:
 
     @staticmethod
     def _rule_based_split(question: str) -> list[str]:
-        """回退方案：基于标点符号拆分
-
-        对应 Java 的 ruleBasedSplit()
-        """
+        """回退方案：基于标点符号拆分"""
         parts = re.split(r"[?？。；;\\n]+", question)
         parts = [p.strip() for p in parts if p.strip()]
 
@@ -158,7 +146,7 @@ class QueryRewriteService:
 
     @staticmethod
     def _normalize(question: str) -> str:
-        """基本规范化（对应 Java 的 QueryTermMappingService.normalize）"""
+        """基本规范化"""
         return question.strip()
 
     @staticmethod

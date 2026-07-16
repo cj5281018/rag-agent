@@ -1,6 +1,4 @@
 """文件加载器 —— 处理文件上传和本地文件访问
-
-简化自 Java 的 S3Fetcher / LocalFileFetcher / HttpUrlFetcher
 """
 
 from __future__ import annotations
@@ -18,7 +16,7 @@ logger = logging.getLogger(__name__)
 class FileLoader:
     """处理文件上传和本地文件访问
 
-    对应 Java 的 ingestion/strategy/fetcher/（简化版 —— 仅本地 + 上传）
+    （简化版 —— 仅本地 + 上传）
     """
 
     def __init__(self, upload_dir: str):

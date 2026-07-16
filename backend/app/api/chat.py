@@ -1,4 +1,4 @@
-"""聊天 API —— 对应 Java 的 RAGChatController
+"""聊天 API
 
 用于 RAG 增强对话的 SSE 流式端点。
 POST /api/chat —— 使用服务器推送事件（SSE）的流式响应
@@ -53,10 +53,7 @@ class ChatResponse(BaseModel):
 
 @router.post("/chat")
 async def chat(request: ChatRequest):
-    """SSE 流式聊天端点
-
-    对应 Java 的 RAGChatController.chat()（SSE StreamingResponse）
-    """
+    """SSE 流式聊天端点"""
     if not _pipeline:
         return {"error": "管线未初始化"}
 
