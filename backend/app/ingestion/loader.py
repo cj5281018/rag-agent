@@ -58,20 +58,3 @@ class FileLoader:
         logger.info("已保存上传: %s → %s (%d 字节)", fname, file_path, len(content))
         return file_path, fname
 
-    def get_local_path(self, file_path: str) -> str:
-        """解析本地文件路径（绝对路径或相对于 upload_dir）"""
-        p = Path(file_path)
-        if p.is_absolute():
-            return str(p)
-        return str(self._upload_dir / file_path)
-
-    def cleanup(self, file_path: str) -> None:
-        """处理完成后删除文件"""
-        try:
-            Path(file_path).unlink(missing_ok=True)
-        except Exception as e:
-            logger.warning("清理文件 %s 失败: %s", file_path, e)
-
-    def get_size(self, file_path: str) -> int:
-        """获取文件大小（字节）"""
-        return Path(file_path).stat().st_size

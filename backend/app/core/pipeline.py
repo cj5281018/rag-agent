@@ -13,9 +13,8 @@ from __future__ import annotations
 
 import json
 import logging
-import uuid
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator
+from typing import AsyncIterator
 
 from app.core.intent import IntentRouter
 from app.core.llm import LLMClient
@@ -48,7 +47,6 @@ class StreamCallback:
     """SSE 流式回调 —— 由传输层实现"""
 
     async def on_content(self, content: str) -> None: ...
-    async def on_thinking(self, content: str) -> None: ...
     async def on_sources(self, sources: list[dict]) -> None: ...
     async def on_complete(self) -> None: ...
     async def on_error(self, error: str) -> None: ...
@@ -62,9 +60,6 @@ class SSECallback(StreamCallback):
 
     async def on_content(self, content: str) -> None:
         await self._queue.put(json.dumps({"type": "text", "content": content}, ensure_ascii=False))
-
-    async def on_thinking(self, content: str) -> None:
-        await self._queue.put(json.dumps({"type": "thinking", "content": content}, ensure_ascii=False))
 
     async def on_sources(self, sources: list[dict]) -> None:
         await self._queue.put(json.dumps({"type": "sources", "sources": sources}, ensure_ascii=False))

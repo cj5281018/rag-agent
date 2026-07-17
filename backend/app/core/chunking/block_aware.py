@@ -10,10 +10,9 @@ import copy
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Any
 
 from app.models.chunk import (
-    Block, BlockType, ChunkingMode, ChunkingOptions,
+    Block, BlockType,
     CodeBlock, HeadingBlock, ImageBlock, ListBlock,
     ParagraphBlock, TableBlock, VectorChunk,
 )
@@ -94,17 +93,6 @@ class ChunkContext:
         """从标题处理器更新上下文"""
         self.outline_path = list(handler.path)
         self.section_context = handler.section_context()
-
-
-@dataclass
-class _PartialChunk:
-    """内部：构建中的块（最终确定之前）"""
-    content: str = ""
-    embedding_text: str = ""
-    block_type: str = "PARAGRAPH"
-    source_block_ids: list[str] = field(default_factory=list)
-    outline_path: list[str] = field(default_factory=list)
-    section_context: str = ""
 
 
 # ==================== 块打包器（后处理器） ====================

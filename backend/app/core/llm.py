@@ -1,19 +1,16 @@
 """DeepSeek API 客户端 —— 基于 LlamaIndex OpenAI LLM
 
-标准 chat/stream_chat 走 LlamaIndex 路径（获得 token counting、callback 集成等能力）；
-stream_chat_with_thinking 保留原始 AsyncOpenAI 路径处理 DeepSeek 特有的 reasoning_content。
+标准 chat/stream_chat 走 LlamaIndex 路径（获得 token counting、callback 集成等能力）。
 """
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import AsyncIterator
 
 from llama_index.core.base.llms.base import LLMMetadata
 from llama_index.core.base.llms.types import ChatMessage as LiChatMessage, MessageRole
 from llama_index.llms.openai import OpenAI as LlamaIndexOpenAI
-from openai import AsyncOpenAI
 
 from app.config import DeepSeekConfig
 from app.models.schemas import ChatMessage, ChatRequest
@@ -26,10 +23,9 @@ DEEPSEEK_NUM_OUTPUT = 8192            # 最大输出 tokens
 
 
 class DeepSeekLLM(LlamaIndexOpenAI):
-    """DeepSeek 优化的 LLM，支持 reasoning_content 流式返回。
+    """DeepSeek 优化的 LLM。
 
     标准 API（achat / astream_chat）由 LlamaIndex OpenAI 基类处理。
-    astream_chat_with_thinking 使用原始 AsyncOpenAI 客户端访问非标准 reasoning_content 字段。
     """
 
     @property
@@ -57,44 +53,12 @@ class DeepSeekLLM(LlamaIndexOpenAI):
             max_tokens=config.max_tokens,
             temperature=config.temperature,
         )
-        # 保留原始客户端用于 reasoning_content（非标准 OpenAI 字段）
-        self._raw_client = AsyncOpenAI(
-            api_key=config.api_key,
-            base_url=config.base_url,
-        )
-
-    async def astream_chat_with_thinking(
-        self, messages: list[LiChatMessage], **kwargs,
-    ) -> AsyncIterator[tuple[str, bool]]:
-        """流式聊天，返回 (content, is_thinking) 元组。
-
-        is_thinking=True 表示推理过程内容，is_thinking=False 表示最终文本。
-        """
-        # 将 LiChatMessage 对象转回 plain dict（原始 OpenAI 客户端只接受 dict）
-        raw_messages = [
-            {"role": m.role.value, "content": m.content} for m in messages
-        ]
-        response = await self._raw_client.chat.completions.create(
-            model=self.model,
-            messages=raw_messages,
-            stream=True,
-            **kwargs,
-        )
-        async for chunk in response:
-            delta = chunk.choices[0].delta if chunk.choices else None
-            if not delta:
-                continue
-            if getattr(delta, "reasoning_content", None):
-                yield (delta.reasoning_content, True)
-            elif delta.content:
-                yield (delta.content, False)
 
 
 class LLMClient:
     """OpenAI 兼容的 LLM 客户端（基于 LlamaIndex + DeepSeek）
 
     内部使用 DeepSeekLLM（LlamaIndex OpenAI 子类）。
-    标准操作走 LlamaIndex 路径，thinking 模式保留原始客户端。
     """
 
     def __init__(self, config: DeepSeekConfig):
@@ -169,24 +133,3 @@ class LLMClient:
             logger.error("LLM 流式聊天失败: %s", e)
             raise
 
-    async def stream_chat_with_thinking(
-        self, request: ChatRequest,
-    ) -> AsyncIterator[str]:
-        """带有思考过程的流式聊天 —— 产出 SSE 格式的 JSON 行
-
-        用于支持思维链（深度思考）的模型。
-        产出: {"type": "thinking", "content": "..."} 或 {"type": "text", "content": "..."}
-        """
-        li_messages = self._to_li_messages(request.messages)
-        kwargs = self._build_kwargs(request)
-        try:
-            async for content, is_thinking in self._llm.astream_chat_with_thinking(
-                li_messages, **kwargs,
-            ):
-                if is_thinking:
-                    yield json.dumps({"type": "thinking", "content": content}, ensure_ascii=False)
-                else:
-                    yield json.dumps({"type": "text", "content": content}, ensure_ascii=False)
-        except Exception as e:
-            logger.error("LLM 带思考的流式聊天失败: %s", e)
-            raise

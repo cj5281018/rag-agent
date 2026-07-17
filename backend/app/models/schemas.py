@@ -22,7 +22,6 @@ class ChatMessage(BaseModel):
     """聊天消息"""
     role: MessageRole                                                    # 角色
     content: str                                                         # 内容
-    thinking_content: str | None = None                                  # 思考过程（用于显示）
 
     @classmethod
     def system(cls, content: str) -> "ChatMessage":
@@ -46,7 +45,6 @@ class ChatRequest(BaseModel):
     temperature: float = 0.0                                             # 生成温度
     top_p: float | None = 1.0                                           # top-p 采样
     max_tokens: int | None = None                                        # 最大生成 token 数
-    thinking: bool = False                                               # 是否启用思考过程
     stream: bool = True                                                  # 是否流式输出
 
 
@@ -69,53 +67,15 @@ class RewriteResult(BaseModel):
     sub_questions: list[str] = Field(default_factory=list)               # 拆分的子问题列表
 
 
-class SubQuestionIntent(BaseModel):
-    """子问题意图"""
-    sub_question: str = ""                                               # 子问题
-    target_kbs: list[str] = Field(default_factory=list)                  # 目标知识库列表
-    score: float = 0.0                                                   # 匹配分数
-
-
-class IntentGroup(BaseModel):
-    """意图分组（简化版，不含 MCP/System 拆分）"""
-    kb_intents: list[str] = Field(default_factory=list)                  # 知识库意图列表
-
-
 class RetrievalContext(BaseModel):
     """检索上下文"""
     kb_context: str = ""                                                 # 格式化的知识库上下文文本
     intent_chunks: dict[str, list[RetrievedChunk]] = Field(default_factory=dict)  # 按意图分组的块
     target_kbs: list[str] = Field(default_factory=list)                  # 检索的目标知识库
 
-    def is_empty(self) -> bool:
-        """判断检索结果是否为空"""
-        return not self.kb_context.strip()
 
 
-# ==================== 知识库模型 ====================
 
-
-class KnowledgeBase(BaseModel):
-    """知识库"""
-    id: str = ""
-    name: str = ""                                                       # 名称
-    description: str = ""                                                # 描述
-    collection: str = ""                                                 # Collection 名称
-    owner: str = ""                                                      # 负责人
-    chunk_count: int = 0                                                 # 块数量
-    document_count: int = 0                                              # 文档数量
-    created_at: str = ""                                                 # 创建时间
-    updated_at: str = ""                                                 # 修改时间
-
-
-class ChunkVO(BaseModel):
-    """块视图对象（用于列表展示）"""
-    chunk_id: str = ""
-    content: str = ""
-    block_type: str = ""
-    score: float = 0.0
-    doc_id: str = ""
-    kb_name: str = ""
 
 
 # ==================== 摄取模型 ====================
@@ -127,18 +87,6 @@ class IngestionResult(BaseModel):
     doc_id: str = ""                                                     # 文档 ID
     kb_name: str = ""                                                    # 知识库名称
     status: str = "ok"                                                   # 状态
-
-
-# ==================== 评估模型 ====================
-
-
-class EvalResponse(BaseModel):
-    """检索评估响应"""
-    retrieved_chunk_ids: list[str] = Field(default_factory=list)         # 检索到的块 ID
-    retrieved_contexts: list[str] = Field(default_factory=list)          # 检索到的文本内容
-    kb_names: list[str] = Field(default_factory=list)                    # 搜索的知识库
-    sub_intents: list[str] = Field(default_factory=list)                 # 生成的子问题
-    latency_ms: float = 0.0                                              # 检索耗时（毫秒）
 
 
 # ==================== 通用 API 响应 ====================

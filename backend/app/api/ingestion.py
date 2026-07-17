@@ -15,11 +15,11 @@ import mimetypes
 from typing import Any
 
 from fastapi import APIRouter, File, Form, Query, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse
 
 from app.ingestion.loader import FileLoader
 from app.ingestion.pipeline import IngestionPipeline
-from app.models.schemas import ApiResponse, IngestionResult
+from app.models.schemas import ApiResponse
 
 logger = logging.getLogger(__name__)
 

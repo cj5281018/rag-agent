@@ -15,14 +15,12 @@ from __future__ import annotations
 import logging
 import re
 import hashlib
-import uuid
 from typing import Any, Sequence
 
 import chromadb
 
 from llama_index.vector_stores.chroma import ChromaVectorStore as LIChromaVectorStore
 from llama_index.core.schema import TextNode
-from llama_index.core.vector_stores import VectorStoreQuery
 
 from app.config import ChromaDBConfig
 from app.core.embedding import EmbeddingService
@@ -228,14 +226,6 @@ class ChromaVectorStore:
         all_chunks.sort(key=lambda c: c.score, reverse=True)
         return all_chunks[:top_k]
 
-    def get_chunk_count(self, kb_name: str) -> int:
-        """获取知识库的块总数"""
-        try:
-            collection = self.get_or_create_collection(kb_name)
-            return collection.count()
-        except Exception:
-            return 0
-
     def list_chunks(
         self, kb_name: str, limit: int = 50, offset: int = 0,
     ) -> tuple[list[dict], int]:
@@ -286,32 +276,6 @@ class ChromaVectorStore:
             return False
 
     # ==================== 辅助方法 ====================
-
-    @staticmethod
-    def _li_result_to_chunks(
-        result: Any,
-        kb_name: str,
-    ) -> list[RetrievedChunk]:
-        """将 LlamaIndex VectorStoreQueryResult 转为 RetrievedChunk 列表（保留兼容）"""
-        chunks: list[RetrievedChunk] = []
-
-        if not result or not result.nodes:
-            return chunks
-
-        for i, node in enumerate(result.nodes):
-            dist = float(result.similarities[i]) if result.similarities and i < len(result.similarities) else 0.0
-            score = 1.0 / (1.0 + dist)
-
-            chunks.append(RetrievedChunk(
-                id=node.id_,
-                text=node.text,
-                score=score,
-                metadata=node.metadata,
-                kb_name=node.metadata.get("kb_name", kb_name),
-                doc_id=node.metadata.get("doc_id", ""),
-            ))
-
-        return chunks
 
     @staticmethod
     def _chroma_result_to_chunks(

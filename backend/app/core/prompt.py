@@ -8,12 +8,11 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import Any
 
-from jinja2 import BaseLoader, Environment, FileSystemLoader, TemplateNotFound
+from jinja2 import Environment, FileSystemLoader, TemplateNotFound
 
-from app.models.schemas import ChatMessage, RetrievedChunk
+from app.models.schemas import ChatMessage
 
 logger = logging.getLogger(__name__)
 

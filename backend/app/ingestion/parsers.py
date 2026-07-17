@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import csv
 import io
 import json
 import logging
@@ -17,12 +16,9 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import Any
 
 from app.models.chunk import (
-    AssetRef, Block, BlockType, CodeBlock, HeadingBlock,
-    ImageBlock, ListBlock, ParagraphBlock, ParsedDocument,
-    Provenance, TableBlock,
+    Block, ParagraphBlock, ParsedDocument,
 )
 
 logger = logging.getLogger(__name__)

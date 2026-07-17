@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any
 
 from app.models.chunk import ChunkingMode, ChunkingOptions, VectorChunk
 
@@ -43,13 +42,3 @@ class ChunkingStrategyFactory:
         key = mode.value if isinstance(mode, ChunkingMode) else mode
         return self._strategies.get(key)
 
-    def require(self, mode: ChunkingMode | str) -> ChunkingStrategy:
-        """获取指定模式的分块策略，不存在则抛出异常"""
-        strategy = self.get(mode)
-        if strategy is None:
-            raise ValueError(f"未注册分块策略: {mode}")
-        return strategy
-
-    def list_modes(self) -> list[str]:
-        """列出所有已注册的策略模式"""
-        return list(self._strategies.keys())

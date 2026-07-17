@@ -47,11 +47,6 @@ class IntentRouter:
         self._kb_embeddings[kb_name] = self._embedding_service.embed_query(description)
         logger.info("已注册知识库 '%s': %s", kb_name, description[:50])
 
-    def unregister_kb(self, kb_name: str) -> None:
-        """从路由中移除知识库"""
-        self._kb_descriptions.pop(kb_name, None)
-        self._kb_embeddings.pop(kb_name, None)
-
     def route(self, query: str, top_k: int = 3) -> list[str]:
         """将查询路由到最相关的知识库
 
@@ -94,24 +89,6 @@ class IntentRouter:
                      query[:50], result,
                      {n: round(s, 3) for n, s in scores[:3]})
         return result
-
-    def route_sub_questions(
-        self,
-        rewrite_result: RewriteResult,
-        top_k: int = 3,
-    ) -> dict[str, list[str]]:
-        """将每个子问题路由到最佳知识库
-
-        返回:
-            子问题 → 目标知识库名称列表 的字典
-        """
-        routing: dict[str, list[str]] = {}
-
-        for sub_q in rewrite_result.sub_questions:
-            kbs = self.route(sub_q, top_k=top_k)
-            routing[sub_q] = kbs
-
-        return routing
 
     def get_all_target_kbs(self, rewrite_result: RewriteResult) -> list[str]:
         """获取所有子问题涉及的知识库的并集"""

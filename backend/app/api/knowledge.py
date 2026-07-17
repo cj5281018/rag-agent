@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from app.core.vector_store import ChromaVectorStore
 from app.ingestion.pipeline import IngestionPipeline, MetadataStore
-from app.models.schemas import ApiResponse, ChunkVO
+from app.models.schemas import ApiResponse
 
 logger = logging.getLogger(__name__)
 
