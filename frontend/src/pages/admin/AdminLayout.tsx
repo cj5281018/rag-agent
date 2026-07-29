@@ -1,5 +1,5 @@
 import { NavLink, Outlet, Link } from "react-router-dom";
-import { Database, ArrowLeft, Shield } from "lucide-react";
+import { Database, ArrowLeft, Shield, Activity } from "lucide-react";
 
 export default function AdminLayout() {
   return (
@@ -26,6 +26,17 @@ export default function AdminLayout() {
           >
             <Database size={18} />
             知识库管理
+          </NavLink>
+          <NavLink
+            to="/admin/traces"
+            className={({ isActive }) =>
+              `flex items-center gap-2 px-3 py-2 rounded-md text-sm ${
+                isActive ? "bg-blue-50 text-blue-700 font-medium" : "text-gray-700 hover:bg-gray-100"
+              }`
+            }
+          >
+            <Activity size={18} />
+            链路追踪
           </NavLink>
         </nav>
 

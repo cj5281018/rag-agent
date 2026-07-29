@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import copy
 import logging
-import re
 from dataclasses import dataclass, field
 
 from app.models.chunk import (
@@ -31,6 +30,7 @@ class BlockChunkConfig:
     rows_per_chunk: int = 10                    # 每块表格行数
     max_list_items: int = 15                    # 列表最大项数
     list_items_per_chunk: int = 10              # 每块列表项数
+    min_chunk_chars: int = 80                   # 低于此值的小块触发强制合并（语言无关）
 
 
 # ==================== 标题上下文管理 ====================
@@ -125,70 +125,86 @@ class ChunkPacker:
         return merged
 
     def _merge_small(self, chunks: list[VectorChunk]) -> list[VectorChunk]:
-        """贪婪合并相邻小块，直到达到 max_chars
+        """贪婪合并相邻小块
 
-        特殊处理：表尾短字段（如 收款人：xxx / 复核：xxx）即使超限也强制合并到前一个chunk，
-        避免检索时关键字段因分块拆散而无法命中。
+        两阶段策略：
+          阶段 1 — 正常合并：同类型文本块（PARAGRAPH/HEADING/STRUCTURE_AWARE）且不超 max_chars
+          阶段 2 — 强制合并：当前块 ≤ min_chunk_chars 时，无视类型限制强制并入前驱
+          阶段 3 — 反向合并：前驱块 ≤ min_chunk_chars 时，反向并入当前块
+
+        这是 LangChain _merge_splits / Unstructured combine_text_under_n_chars 等
+        成熟方案的通用做法：纯尺寸驱动，零硬编码，语言无关。
         """
         if not chunks:
             return []
 
         result: list[VectorChunk] = [copy.deepcopy(chunks[0])]
         max_chars = self._config.max_chars
+        min_chars = self._config.min_chunk_chars
 
         for chunk in chunks[1:]:
             last = result[-1]
 
-            # 只有两个都是"文本"类型时才合并（不是表格、代码、图片）
-            if (last.block_type in ("PARAGRAPH", "HEADING", "STRUCTURE_AWARE")
-                    and chunk.block_type in ("PARAGRAPH", "HEADING", "STRUCTURE_AWARE")):
-                combined_len = len(last.content) + len(chunk.content)
-                if combined_len <= max_chars:
-                    # 合并到上一个块中
-                    merge_chunk = last
-                    if last.content:
-                        merge_chunk.content += "\n\n" + chunk.content
-                    else:
-                        merge_chunk.content = chunk.content
-                    merge_chunk.embedding_text = merge_chunk.content
-                    merge_chunk.source_block_ids.extend(chunk.source_block_ids)
-                    merge_chunk.block_type = "PARAGRAPH"
-                    # 取最后一个非空的大纲路径
-                    if chunk.outline_path:
-                        merge_chunk.outline_path = chunk.outline_path
-                        merge_chunk.section_context = chunk.section_context
-                    continue
+            combined_len = len(last.content) + len(chunk.content)
 
-                # 表尾短字段：即使超限也强制合并到前一个 chunk
-                # 场景：发票/表单的表格后紧跟"收款人：xxx"等字段
-                if self._is_tail_fields(chunk):
-                    if last.content:
-                        last.content += "\n" + chunk.content
-                    else:
-                        last.content = chunk.content
-                    last.embedding_text = last.content
-                    last.source_block_ids.extend(chunk.source_block_ids)
-                    continue
+            # ── 阶段 1: 正常合并（同类型文本块 + 不超限） ──
+            if (last.block_type in ("PARAGRAPH", "HEADING", "STRUCTURE_AWARE")
+                    and chunk.block_type in ("PARAGRAPH", "HEADING", "STRUCTURE_AWARE")
+                    and combined_len <= max_chars):
+                self._merge_into_last(last, chunk)
+                continue
+
+            # ── 阶段 2: 当前块是小碎片 → 强制并入前驱（不限前驱类型） ──
+            if self._is_small_fragment(chunk, min_chars):
+                self._merge_into_last(last, chunk)
+                continue
+
+            # ── 阶段 3: 前驱块是小碎片 → 反向并入当前块 ──
+            if self._is_small_fragment(last, min_chars):
+                self._merge_reverse(last, chunk)
+                result[-1] = chunk  # 替换为合并后的 chunk
+                continue
 
             result.append(copy.deepcopy(chunk))
 
         return result
 
-    @staticmethod
-    def _is_tail_fields(chunk: VectorChunk) -> bool:
-        """检测是否为表尾短字段块
+    # ── 合并辅助方法 ──
 
-        特征: PARAGRAPH 类型、短文本（≤120字）、包含 key：value 字段模式
-        例如: "收款人：蔡翔\n复核：李晶\n开票人：朱韵洁"
+    @staticmethod
+    def _merge_into_last(last: VectorChunk, chunk: VectorChunk) -> None:
+        """将 chunk 合并到 last 中（向前合并）"""
+        if last.content:
+            last.content += "\n" + chunk.content
+        else:
+            last.content = chunk.content
+        last.embedding_text = last.content
+        last.source_block_ids.extend(chunk.source_block_ids)
+        # 采用后一块的大纲路径（通常更具体）
+        if chunk.outline_path:
+            last.outline_path = chunk.outline_path
+            last.section_context = chunk.section_context
+
+    @staticmethod
+    def _merge_reverse(small: VectorChunk, target: VectorChunk) -> None:
+        """将 small 反向合并到 target 中（small 的内容前置到 target 前面）"""
+        if target.content:
+            target.content = small.content + "\n" + target.content
+        else:
+            target.content = small.content
+        target.embedding_text = target.content
+        target.source_block_ids = small.source_block_ids + target.source_block_ids
+
+    @staticmethod
+    def _is_small_fragment(chunk: VectorChunk, min_chars: int = 80) -> bool:
+        """检测是否为应被强制合并的小碎片
+
+        通用判断：块内容 ≤ min_chars，且不是独立结构块。
+        语言无关，适用于任何文档格式（中文发票、英文 invoice、纯数字表单等）。
         """
-        if chunk.block_type not in ("PARAGRAPH", "STRUCTURE_AWARE"):
+        if chunk.block_type in ("HEADING", "CODE", "IMAGE"):
             return False
-        text = chunk.content.strip()
-        if len(text) > 120:
-            return False
-        # 至少 1 个 "中文key：value" 格式的字段
-        fields = re.findall(r'[一-鿿\w]+[：:]\s*\S+', text)
-        return len(fields) >= 1
+        return len(chunk.content.strip()) <= min_chars
 
     def _add_overlap_tails(self, chunks: list[VectorChunk]) -> list[VectorChunk]:
         """添加上一块的尾部重叠以保持上下文连贯

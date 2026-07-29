@@ -8,9 +8,7 @@ from __future__ import annotations
 
 import logging
 from typing import Sequence
-
 from llama_index.embeddings.huggingface import HuggingFaceEmbedding
-
 from app.config import EmbeddingConfig
 
 logger = logging.getLogger(__name__)

@@ -40,3 +40,9 @@ Thumbs.db
 # Config (sensitive)
 backend/config.yaml
 *.pdf
+
+# Milvus data
+backend/storage/milvus/
+
+# Backup
+storage_backup_*/

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -34,10 +35,15 @@ class RerankerConfig(BaseModel):
     top_n: int = 5                                      # 返回前 N 条
 
 
-class ChromaDBConfig(BaseModel):
-    """ChromaDB 向量数据库配置"""
-    persist_dir: str = "./storage/chroma"               # 数据持久化目录
+class MilvusConfig(BaseModel):
+    """Milvus 向量数据库配置（Milvus Lite 内嵌模式）"""
+    uri: str = "./storage/milvus/milvus.db"             # 数据持久化文件路径
     collection_prefix: str = "kb_"                      # 集合名称前缀
+    dense_metric: str = "IP"                            # 稠密向量距离度量（IP=内积）
+    index_type: str = "IVF_FLAT"                        # 向量索引类型
+    index_param: dict = {"nlist": 128}                  # 索引参数
+    fulltext_enabled: bool = True                       # 是否启用全文检索（BM25）
+    fulltext_analyzer: str = "cjk"                      # 全文检索分析器（cjk=中日韩）
 
 
 class VectorConfig(BaseModel):
@@ -59,6 +65,19 @@ class FusionConfig(BaseModel):
     candidate_limit: int = 30                           # 候选集上限
 
 
+class SentenceWindowConfig(BaseModel):
+    """句子窗口检索配置"""
+    enabled: bool = False                               # 是否启用句子窗口模式
+    window_size: int = 3                                # 窗口大小（前后各 N 句）
+    chunk_size: int = 256                               # 每句/短段最大字符数
+
+
+class MetadataFilterConfig(BaseModel):
+    """结构化元数据过滤配置"""
+    enabled: bool = False                               # 是否启用元数据过滤
+    fields: list[str] = ["doc_title", "doc_authors"]    # 参与过滤的元数据字段
+
+
 class FixedSizeChunkConfig(BaseModel):
     """固定大小分块配置"""
     chunk_size: int = 512                               # 每块字符数
@@ -73,6 +92,13 @@ class StructureAwareChunkConfig(BaseModel):
     overlap: int = 0                                    # 重叠字符数
 
 
+class SemanticRecursiveChunkConfig(BaseModel):
+    """语义递归分块配置（替换 structure_aware 为默认策略）"""
+    chunk_size: int = 500                               # 每块目标字符数
+    overlap: int = 50                                   # 重叠字符数
+    min_chunk_chars: int = 100                          # 低于此值合并到前一块
+
+
 class BlockAwareChunkConfig(BaseModel):
     """Block-Aware 智能分块配置"""
     max_chars: int = 512                                # 每块最大字符数
@@ -80,14 +106,16 @@ class BlockAwareChunkConfig(BaseModel):
     rows_per_chunk: int = 10                            # 每块表格行数
     max_list_items: int = 15                            # 列表最大项数
     list_items_per_chunk: int = 10                      # 每块列表项数
+    min_chunk_chars: int = 80                           # 低于此值的小块触发强制合并
 
 
 class ChunkingConfig(BaseModel):
     """分块策略配置"""
-    default_mode: Literal["block_aware", "fixed_size", "structure_aware"] = "structure_aware"
+    default_mode: Literal["block_aware", "fixed_size", "structure_aware", "semantic_recursive"] = "semantic_recursive"
     fixed_size: FixedSizeChunkConfig = FixedSizeChunkConfig()
     structure_aware: StructureAwareChunkConfig = StructureAwareChunkConfig()
     block_aware: BlockAwareChunkConfig = BlockAwareChunkConfig()
+    semantic_recursive: SemanticRecursiveChunkConfig = SemanticRecursiveChunkConfig()
 
 
 class QueryRewriteConfig(BaseModel):
@@ -109,6 +137,13 @@ class IngestionConfig(BaseModel):
     allowed_extensions: list[str] = [                   # 允许的文件扩展名
         ".pdf", ".docx", ".md", ".txt", ".csv", ".xlsx"
     ]
+
+
+class TraceConfig(BaseModel):
+    """链路追踪配置"""
+    enabled: bool = True                                # 是否启用
+    persist_dir: str = "./storage/traces"               # trace 持久化目录
+    max_days: int = 30                                  # 自动清理超过 N 天的旧 trace
 
 
 class LoggingConfig(BaseModel):
@@ -136,15 +171,18 @@ class Config(BaseModel):
     deepseek: DeepSeekConfig = DeepSeekConfig()
     embedding: EmbeddingConfig = EmbeddingConfig()
     reranker: RerankerConfig = RerankerConfig()
-    chromadb: ChromaDBConfig = ChromaDBConfig()
+    milvus: MilvusConfig = MilvusConfig()
     vector: VectorConfig = VectorConfig()
     keyword: KeywordConfig = KeywordConfig()
     fusion: FusionConfig = FusionConfig()
+    sentence_window: SentenceWindowConfig = SentenceWindowConfig()
+    metadata_filter: MetadataFilterConfig = MetadataFilterConfig()
     chunking: ChunkingConfig = ChunkingConfig()
     query_rewrite: QueryRewriteConfig = QueryRewriteConfig()
     memory: MemoryConfig = MemoryConfig()
     ingestion: IngestionConfig = IngestionConfig()
     logging: LoggingConfig = LoggingConfig()
+    trace: TraceConfig = TraceConfig()
     ocr: OCRConfig = OCRConfig()
 
     @classmethod
@@ -168,7 +206,7 @@ class Config(BaseModel):
         def _resolve(p: str) -> str:
             return str(base / p) if not os.path.isabs(p) else p
 
-        self.chromadb.persist_dir = _resolve(self.chromadb.persist_dir)
+        self.milvus.uri = _resolve(self.milvus.uri)
         self.ingestion.upload_dir = _resolve(self.ingestion.upload_dir)
         self.deepseek.api_key = self.deepseek.api_key or os.getenv("DEEPSEEK_API_KEY", "")
 
@@ -180,7 +218,6 @@ def _resolve_env_vars(obj):
     if isinstance(obj, list):
         return [_resolve_env_vars(v) for v in obj]
     if isinstance(obj, str):
-        import re
         def _replace(m):
             var = m.group(1)
             return os.getenv(var, m.group(0))

@@ -27,6 +27,7 @@ class ChunkingMode(str, Enum):
     FIXED_SIZE = "fixed_size"               # 固定大小分块
     STRUCTURE_AWARE = "structure_aware"      # 结构感知分块
     BLOCK_AWARE = "block_aware"             # Block-Aware 智能分块
+    SEMANTIC_RECURSIVE = "semantic_recursive"  # 语义递归分块（默认策略）
 
 
 @dataclass
@@ -163,3 +164,13 @@ class VectorChunk:
     kb_name: str = ""                                                    # 所属知识库名称
     doc_id: str = ""                                                     # 所属文档 ID
     metadata: dict[str, Any] = field(default_factory=dict)               # 元数据
+    # ── 句子窗口检索字段 ──
+    prev_window: str = ""                                                 # 前 N 句/段文本（检索后用于替换）
+    next_window: str = ""                                                 # 后 N 句/段文本（检索后用于替换）
+    # ── Section 关联检索字段（语义递归分块用） ──
+    section_id: str = ""                                                  # 所属章节名称（如"方法"、"实验"）
+    chunk_order: int = 0                                                  # 在章节内部的序号（从 0 开始）
+    # ── 文档级元数据字段（结构化过滤用） ──
+    doc_title: str = ""                                                   # 文档标题
+    doc_authors: str = ""                                                 # 文档作者（逗号分隔）
+    doc_year: str = ""                                                    # 文档年份

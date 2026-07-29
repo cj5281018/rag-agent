@@ -16,6 +16,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import uuid
+from datetime import datetime
 from typing import Any
 
 from llama_index.core.base.llms.types import ChatMessage as LiChatMessage, MessageRole
@@ -96,8 +98,6 @@ class ConversationMemoryService:
         注意：不走 Memory.put()，因为此时 Memory 可能还没创建（懒加载），
         通过 _append_message_to_file 直接写 JSON，避免空覆盖已有消息。
         """
-        from datetime import datetime
-
         if conversation_id not in self._conversations:
             self._conversations[conversation_id] = {
                 "title": "",
@@ -132,8 +132,6 @@ class ConversationMemoryService:
 
     def create_conversation(self, title: str = "") -> str:
         """创建新对话"""
-        import uuid
-        from datetime import datetime
         conv_id = str(uuid.uuid4())
         now = datetime.now().isoformat()
         self._conversations[conv_id] = {
@@ -157,7 +155,7 @@ class ConversationMemoryService:
         if not conv:
             return False
         conv["title"] = title
-        conv["updated_at"] = __import__("datetime").datetime.now().isoformat()
+        conv["updated_at"] = datetime.now().isoformat()
         self._save_conv(conversation_id)
         return True
 

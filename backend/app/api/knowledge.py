@@ -16,8 +16,9 @@ from typing import Any
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
-from app.core.vector_store import ChromaVectorStore
-from app.ingestion.pipeline import IngestionPipeline, MetadataStore
+from app.core.vector_store import MilvusVectorStore
+from app.core.metadata import SQLiteMetadataStore
+from app.ingestion.pipeline import IngestionPipeline
 from app.models.schemas import ApiResponse
 
 logger = logging.getLogger(__name__)
@@ -25,11 +26,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/knowledge-bases", tags=["knowledge"])
 
 _pipeline: IngestionPipeline | None = None
-_metadata: MetadataStore | None = None
-_vector_store: ChromaVectorStore | None = None
+_metadata: SQLiteMetadataStore | None = None
+_vector_store: MilvusVectorStore | None = None
 
 
-def init(pipeline: IngestionPipeline, metadata: MetadataStore, vector_store: ChromaVectorStore | None = None) -> None:
+def init(pipeline: IngestionPipeline, metadata: SQLiteMetadataStore, vector_store: MilvusVectorStore | None = None) -> None:
     """初始化知识库 API 的依赖"""
     global _pipeline, _metadata, _vector_store
     _pipeline = pipeline

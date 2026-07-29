@@ -72,6 +72,7 @@ class RetrievalContext(BaseModel):
     kb_context: str = ""                                                 # 格式化的知识库上下文文本
     intent_chunks: dict[str, list[RetrievedChunk]] = Field(default_factory=dict)  # 按意图分组的块
     target_kbs: list[str] = Field(default_factory=list)                  # 检索的目标知识库
+    trace_sub_nodes: list[dict] = Field(default_factory=list, exclude=True)  # 检索子步骤计时（仅内部使用，不序列化）
 
 
 

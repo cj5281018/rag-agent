@@ -25,18 +25,41 @@ class QueryRewriteService:
         2. 回退：基于规则的标点符号拆分
     """
 
-    SYSTEM_PROMPT = """你是一个专业的查询改写助手。你的任务是理解用户的问题，并完成以下两个步骤：
+    SYSTEM_PROMPT = """你是一个专业的 RAG 查询改写助手。你的任务是将用户问题改写成**更利于向量检索**的形式。
 
-1. **改写**：将用户问题改写得更清晰、更适合检索。如果是模糊的指代，根据对话历史进行消歧。保持问题的完整性，不拆分。
+### 改写规则
 
-2. **拆分子问题**：如果用户的问题包含多个独立的子问题，将它们拆分成单独的短问题。如果问题只有一个，子问题列表只包含改写后的问题。
+1. **消解指代**：将"这个"、"那个"、"他"、"它"、"该方案"等模糊指代，根据对话历史还原为具体名称。
+2. **去除口语杂质**：去掉"能告诉我"、"我想知道"、"请问"、"关于"等对检索无意义的前缀词，保留核心查询意图。
+3. **补充关键信息**：将缩写、简称、模糊表述补充完整。例如"RAG"写成"RAG检索增强生成"，"GDP"写成"GDP国内生产总值"。
+4. **检索友好化**：改写后的文本应包含具体的技术名词、产品名、领域术语等有区分度的关键词，方便向量检索匹配。
+
+### 拆分子问题规则
+
+- 如果用户问题涉及多个独立方面，拆成多个子问题，每个子问题聚焦一个具体角度。
+- 子问题数量建议 1~3 个，不宜过多。
+- 如果问题单一明确，子问题列表只包含改写后的问题本身。
+
+### 输出格式
 
 请以 JSON 格式输出，不要输出任何额外内容：
 {"rewrite": "改写后的问题", "sub_questions": ["子问题1", "子问题2", ...]}
 
-示例：
-用户：什么是RAG？它和传统搜索有什么区别？
-输出：{"rewrite": "RAG检索增强生成的定义及其与传统搜索的区别", "sub_questions": ["什么是RAG？", "RAG和传统搜索有什么区别？"]}"""
+### 示例
+
+用户：能告诉我什么是RAG吗？它和传统搜索有什么区别？
+输出：{"rewrite": "RAG检索增强生成的定义及其与传统搜索的区别", "sub_questions": ["什么是RAG？", "RAG和传统搜索有什么区别？"]}
+
+用户：那个用注意力机制的方案效果怎么样
+对话历史：用户：帮我找一些目标检测的论文
+输出：{"rewrite": "注意力机制方法在目标检测任务上的实验效果", "sub_questions": ["该方法相比基线模型提升了多少？", "在哪些数据集上进行了测试？", "注意力机制是如何设计的？"]}
+
+用户：Yifan Yang 那篇论文的主要方法
+对话历史：用户：查找高频信息辅助跨域目标检测的论文
+输出：{"rewrite": "High-Frequency Information Supported Domain Adaptation for Cross-Domain Object Detection 的核心算法设计与创新点", "sub_questions": ["该方法如何利用高频信息辅助跨域目标检测？", "算法的网络结构和核心创新是什么？", "该方法在哪些数据集上进行了验证？"]}
+
+用户：今天天气怎么样
+输出：{"rewrite": "今天天气怎么样", "sub_questions": ["今天天气怎么样"]}"""
 
     def __init__(
         self,
@@ -155,3 +178,65 @@ class QueryRewriteService:
         text = re.sub(r"^```(?:json)?\s*", "", text)
         text = re.sub(r"\s*```$", "", text)
         return text.strip()
+
+
+class HyDe:
+    """Hypothetical Document Embeddings —— 假设文档嵌入生成器
+
+    核心思想：用 LLM 生成一段假设性回答文档，embedding 后用这个"长文本"去检索，
+    而非用用户的短查询。因为假设文档包含了方法/技术描述等丰富语义，
+    更容易与目标 chunk 的 embedding 匹配。
+
+    典型场景：
+      用户："Yifan Yang 那篇论文的主要方法"
+      → HyDe 生成一段 100-200 字的假设回答（含方法描述、创新点、实验角度）
+      → embed(HyDe) → 检索 → 命中方法部分 chunk（而非摘要 chunk）
+    """
+
+    HYDE_PROMPT = """你是一个文档生成助手。根据用户的问题，生成一段 100-200 字的假设性回答文档。
+
+要求：
+- 内容要具体，包含技术名词、算法名称、方法描述等有区分度的关键词
+- 覆盖"方法是什么"、"创新点在哪"、"怎么做的"三个角度
+- 允许合理虚构细节（如具体的实现步骤、模块名称、数据集名称等），
+  目的是生成与真实文档语义相似的文本，不是保证事实正确
+- 直接输出文本，不要添加任何注释、说明或格式标记
+- 不要以"以下是一段"、"基于问题"等开头，直接写文档内容"""
+
+    def __init__(self, llm: LLMClient):
+        self._llm = llm
+
+    async def generate(self, question: str) -> str:
+        """根据问题生成假设性文档
+
+        Args:
+            question: 改写后的用户问题（rewritten_question）
+
+        Returns:
+            假设文档文本（纯文本，100-200 字），
+            生成失败时返回原始问题（退化）
+        """
+        if not question or not question.strip():
+            return question
+
+        try:
+            messages = [
+                ChatMessage.system(self.HYDE_PROMPT),
+                ChatMessage.user(question),
+            ]
+            request = ChatRequest(
+                messages=messages,
+                temperature=0.3,      # 适度随机，产生丰富的技术描述
+                top_p=0.5,
+                max_tokens=512,
+            )
+            hyde_doc = await self._llm.chat(request)
+            hyde_doc = hyde_doc.strip()
+            if len(hyde_doc) < 20:
+                logger.warning("HyDE 生成文本过短 (%d 字符)，使用原始问题", len(hyde_doc))
+                return question
+            logger.info("HyDE 生成: %d 字符 — %s", len(hyde_doc), hyde_doc[:80])
+            return hyde_doc
+        except Exception as e:
+            logger.warning("HyDE 生成失败，回退到原始问题: %s", e)
+            return question

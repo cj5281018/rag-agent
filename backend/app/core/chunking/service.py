@@ -12,8 +12,11 @@ from __future__ import annotations
 import logging
 
 from app.core.chunking.base import ChunkingMode, ChunkingOptions, ChunkingStrategyFactory
-from app.core.chunking.block_aware import BlockAwareChunkerDispatcher, BlockChunkConfig
-from app.models.chunk import Block, VectorChunk
+from app.core.chunking.block_aware import BlockAwareChunkerDispatcher, BlockChunkConfig, HeadingHandler
+from app.models.chunk import (
+    Block, VectorChunk,
+    ParagraphBlock, HeadingBlock, TableBlock, CodeBlock, ListBlock, ImageBlock,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -103,13 +106,9 @@ class StructuredChunkingService:
         """将整份文档作为单块"""
         content = fallback_text or ""
         if not content and blocks:
-            from app.core.chunking.block_aware import HeadingHandler
             # 将块渲染为文本
             parts: list[str] = []
             for block in blocks:
-                from app.models.chunk import (
-                    ParagraphBlock, HeadingBlock, TableBlock, CodeBlock, ListBlock, ImageBlock,
-                )
                 if isinstance(block, ParagraphBlock):
                     parts.append(block.text)
                 elif isinstance(block, HeadingBlock):
@@ -154,6 +153,7 @@ class StructuredChunkingService:
             rows_per_chunk=rows,
             max_list_items=15,
             list_items_per_chunk=10,
+            min_chunk_chars=80,
         )
 
     @staticmethod

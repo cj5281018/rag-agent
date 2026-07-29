@@ -7,13 +7,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import logging
 import os
 import re
 import tempfile
-import time
 import uuid
 from pathlib import Path
 
@@ -64,6 +64,7 @@ class SimpleDirectoryParser(DocumentParser):
     def _extract_with_llamaindex(self, file_path: str, content: bytes | None = None) -> str:
         """使用 LlamaIndex SimpleDirectoryReader 提取文本"""
         try:
+            #  导入 LlamaIndex 相关模块
             from llama_index.core import SimpleDirectoryReader
 
             file_dir = os.path.dirname(file_path) or "."
@@ -120,8 +121,8 @@ class PDFParser(DocumentParser):
     def supported_extensions(cls) -> list[str]:
         return [".pdf"]
 
-    def parse(self, file_path: str, content: bytes | None = None) -> ParsedDocument:
-        text = self._extract_text(file_path, content)
+    async def parse(self, file_path: str, content: bytes | None = None) -> ParsedDocument:
+        text = await self._extract_text(file_path, content)
         if not text.strip():
             return ParsedDocument(title=Path(file_path).stem)
 
@@ -134,19 +135,24 @@ class PDFParser(DocumentParser):
 
     # ── PDF 主提取 ──────────────────────────
 
-    def _extract_text(self, file_path: str, content: bytes | None = None) -> str:
-        """多方法提取文本，优先 OCR（真实文本），否则按中文字数选最优"""
+    async def _extract_text(self, file_path: str, content: bytes | None = None) -> str:
+        """多方法提取文本，优先 OCR（真实文本），否则按中文字数选最优
+
+        同步方法（pdfplumber/pdfminer/pypdf/llamaindex）通过 asyncio.to_thread
+        在线程池中执行，避免阻塞事件循环。
+        OCR 方法使用 httpx.AsyncClient + asyncio.sleep 实现真正的异步轮询。
+        """
         results: list[tuple[str, str, int, int]] = []  # (方法名, 文本, 中文字数, 总字符数)
 
+        # 同步方法：在线程池中执行（不阻塞事件循环）
         for method_name, method in [
             ("pdfplumber", self._try_pdfplumber),
             ("pdfminer", self._try_pdfminer),
             ("pypdf", self._try_pypdf),
             ("llamaindex", self._try_llamaindex),
-            ("ocr", self._try_ocr),
         ]:
             try:
-                result = method(file_path, content)
+                result = await asyncio.to_thread(method, file_path, content)
                 if result and result.strip():
                     cn_count = sum(1 for c in result if '一' <= c <= '鿿')
                     results.append((method_name, result, cn_count, len(result)))
@@ -154,6 +160,16 @@ class PDFParser(DocumentParser):
                                  method_name, len(result), cn_count)
             except Exception:
                 pass
+
+        # OCR 方法：真正的异步（不阻塞事件循环）
+        try:
+            result = await self._try_ocr(file_path, content)
+            if result and result.strip():
+                cn_count = sum(1 for c in result if '一' <= c <= '鿿')
+                results.append(("ocr", result, cn_count, len(result)))
+                logger.debug("OCR 提取 PDF: %d 字符, %d 中文字符", len(result), cn_count)
+        except Exception:
+            pass
 
         if not results:
             logger.warning("无法从 PDF 提取任何文本: %s", file_path)
@@ -264,8 +280,12 @@ class PDFParser(DocumentParser):
             return ""
 
     @classmethod
-    def _try_ocr(cls, file_path: str, content: bytes | None = None) -> str:
-        """PaddleOCR 云服务 OCR 回退"""
+    async def _try_ocr(cls, file_path: str, content: bytes | None = None) -> str:
+        """PaddleOCR 云服务 OCR 回退（异步非阻塞版）
+
+        使用 httpx.AsyncClient + asyncio.sleep 实现真正的异步轮询，
+        OCR 处理期间不会阻塞事件循环，其他 API 请求仍可正常响应。
+        """
         import httpx
 
         ocr_config = getattr(cls, "_ocr_config", None)
@@ -281,95 +301,99 @@ class PDFParser(DocumentParser):
         all_texts: list[str] = []
         tmp_file = None
 
-        try:
-            headers = {"Authorization": f"Bearer {api_token}"}
+        async with httpx.AsyncClient(timeout=60) as client:
+            try:
+                headers = {"Authorization": f"Bearer {api_token}"}
 
-            if content:
-                tmp_file = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
-                tmp_file.write(content)
-                tmp_file.flush()
-                job_file_path = tmp_file.name
-            else:
-                job_file_path = file_path
+                if content:
+                    tmp_file = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
+                    tmp_file.write(content)
+                    tmp_file.flush()
+                    job_file_path = tmp_file.name
+                else:
+                    job_file_path = file_path
 
-            if not os.path.exists(job_file_path):
-                return ""
-
-            data = {
-                "model": model,
-                "optionalPayload": json.dumps({
-                    "useDocOrientationClassify": False,
-                    "useDocUnwarping": False,
-                    "useChartRecognition": False,
-                }),
-            }
-
-            with open(job_file_path, "rb") as f:
-                files = {"file": (os.path.basename(file_path), f, "application/pdf")}
-                resp = httpx.post(api_url, headers=headers, data=data, files=files, timeout=60)
-
-            if resp.status_code != 200:
-                logger.warning("OCR 作业提交失败 (%d): %s", resp.status_code, resp.text[:200])
-                return ""
-
-            job_data = resp.json().get("data", {})
-            job_id = job_data.get("jobId", "")
-            if not job_id:
-                return ""
-
-            logger.info("OCR 作业已提交: %s", job_id)
-
-            for _ in range(60):
-                time.sleep(5)
-                r = httpx.get(f"{api_url}/{job_id}", headers=headers, timeout=15)
-                if r.status_code != 200:
-                    continue
-                jd = r.json().get("data", {})
-                state = jd.get("state", "")
-                if state == "done":
-                    jsonl_url = jd.get("resultUrl", {}).get("jsonUrl", "")
-                    break
-                elif state == "failed":
-                    logger.warning("OCR 作业失败: %s", jd.get("errorMsg", ""))
+                if not os.path.exists(job_file_path):
                     return ""
-            else:
-                logger.warning("OCR 作业超时: %s", job_id)
+
+                data = {
+                    "model": model,
+                    "optionalPayload": json.dumps({
+                        "useDocOrientationClassify": False,
+                        "useDocUnwarping": False,
+                        "useChartRecognition": False,
+                    }),
+                }
+
+                # 异步提交 OCR 作业
+                with open(job_file_path, "rb") as f:
+                    files = {"file": (os.path.basename(file_path), f, "application/pdf")}
+                    resp = await client.post(api_url, headers=headers, data=data, files=files)
+
+                if resp.status_code != 200:
+                    logger.warning("OCR 作业提交失败 (%d): %s", resp.status_code, resp.text[:200])
+                    return ""
+
+                job_data = resp.json().get("data", {})
+                job_id = job_data.get("jobId", "")
+                if not job_id:
+                    return ""
+
+                logger.info("OCR 作业已提交: %s", job_id)
+
+                # 异步轮询（不阻塞事件循环！）
+                for _ in range(60):
+                    await asyncio.sleep(5)
+                    r = await client.get(f"{api_url}/{job_id}", headers=headers)
+                    if r.status_code != 200:
+                        continue
+                    jd = r.json().get("data", {})
+                    state = jd.get("state", "")
+                    if state == "done":
+                        jsonl_url = jd.get("resultUrl", {}).get("jsonUrl", "")
+                        break
+                    elif state == "failed":
+                        logger.warning("OCR 作业失败: %s", jd.get("errorMsg", ""))
+                        return ""
+                else:
+                    logger.warning("OCR 作业超时: %s", job_id)
+                    return ""
+
+                if not jsonl_url:
+                    return ""
+
+                # 异步下载 OCR 结果
+                r = await client.get(jsonl_url, follow_redirects=True)
+                r.raise_for_status()
+
+                for line in r.text.strip().split("\n"):
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        res = json.loads(line).get("result", {})
+                        for lr in res.get("layoutParsingResults", []):
+                            md_text = lr.get("markdown", {}).get("text", "")
+                            if md_text.strip():
+                                all_texts.append(md_text)
+                    except json.JSONDecodeError:
+                        pass
+
+                result = "\n\n".join(all_texts)
+                result = cls._merge_table_footers(result)
+                cn = sum(1 for c in result if '一' <= c <= '鿿')
+                logger.info("OCR API 提取 PDF: %d 字符, %d 中文字符", len(result), cn)
+                return result
+
+            except Exception as e:
+                logger.debug("OCR API 调用失败: %s", e)
                 return ""
-
-            if not jsonl_url:
-                return ""
-
-            r = httpx.get(jsonl_url, timeout=30, follow_redirects=True)
-            r.raise_for_status()
-
-            for line in r.text.strip().split("\n"):
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    res = json.loads(line).get("result", {})
-                    for lr in res.get("layoutParsingResults", []):
-                        md_text = lr.get("markdown", {}).get("text", "")
-                        if md_text.strip():
-                            all_texts.append(md_text)
-                except json.JSONDecodeError:
-                    pass
-
-            result = "\n\n".join(all_texts)
-            result = cls._merge_table_footers(result)
-            cn = sum(1 for c in result if '一' <= c <= '鿿')
-            logger.info("OCR API 提取 PDF: %d 字符, %d 中文字符", len(result), cn)
-            return result
-
-        except Exception as e:
-            logger.debug("OCR API 调用失败: %s", e)
-            return ""
-        finally:
-            if tmp_file:
-                try:
-                    os.unlink(tmp_file.name)
-                except OSError:
-                    pass
+            finally:
+                if tmp_file:
+                    try:
+                        os.unlink(tmp_file.name)
+                    except OSError:
+                        pass
 
     @staticmethod
     def _text_to_paragraphs(text: str) -> list[Block]:
