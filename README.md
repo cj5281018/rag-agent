@@ -71,10 +71,9 @@
 │     └────────┬────────┘  └───────┬───────┘    │
 │              └──────┬───────────┘             │
 │                     ▼                         │
-│     • RRF 融合 (RRFRanker, k=60)              │
-│     • Section 扩展 (按 section_id 拉取同章节)  │
-│     • Cross-Encoder 重排序 (BGE-Reranker)     │
-│     • 多路检索（主问题 + 各子问题分别检索）   │
+│      Milvus 内部 RRF 融合 + Section 扩展      │
+│      + Cross-Encoder 重排序 (BGE-Reranker)    │
+│      + 多路检索（主问题 + 各子问题分别检索）   │
 └──────────────────┬───────────────────────────┘
                    ▼
 ┌──────────────────────────────────────────────┐
@@ -103,7 +102,7 @@
 | 嵌入模型 | BGE-M3（sentence-transformers） | 本地运行，1024 维，支持多语言 |
 | 重排序模型 | BGE-Reranker-v2-m3（Cross-Encoder） | 本地交叉编码器，精排候选片段 |
 | 向量数据库 | Milvus Lite（内嵌） | 零依赖内嵌向量数据库，支持标量过滤 + BM25 全文索引 |
-| 检索融合 | Milvus RRFRanker（内置） | 多通道结果的无缝聚合 |
+| 检索融合 | Milvus 内置 RRFRanker | hybrid_search 内部自动 RRF 融合 |
 | 分块策略 | Semantic-Recursive / Block-Aware / Fixed-Size / Structure-Aware | 语义递归分块为默认策略 |
 | 文档解析 | 自研 5 层回退 Parser（pdfplumber→pdfminer→pypdf→LlamaIndex→PaddleOCR） | 支持中文 PDF 等复杂格式 |
 | 元数据存储 | SQLite | 结构化存储，支持事务与外键 |
