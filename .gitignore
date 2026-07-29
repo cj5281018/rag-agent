@@ -46,3 +46,6 @@ backend/storage/milvus/
 
 # Backup
 storage_backup_*/
+rag项目优化.txt
+问题bug记录/
+backend/run_migration.py
